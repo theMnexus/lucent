@@ -102,6 +102,11 @@ float similarity(const ImageSignature& a, const ImageSignature& b, double bracke
 
 vector<size_t> groupSimilar(span<const ImageSignature> signatures, float threshold, double bracketSeconds) {
     const size_t n = signatures.size();
+    if (n > MAX_GROUPED_IMAGES) {
+        vector<size_t> each(n);
+        iota(each.begin(), each.end(), 0);
+        return each; // every image on its own
+    }
 
     // ponytail: O(n^3) average linkage on a dense n*n matrix. ~1 s for 1000 images. Use nearest-neighbor chains if lists get larger.
     vector<float> pairSum(n * n, 0.0f);

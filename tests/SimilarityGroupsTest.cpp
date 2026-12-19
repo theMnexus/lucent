@@ -57,6 +57,11 @@ int main() {
     assert((g2 == std::vector<size_t>{0, 1}));
     assert(groupSimilar({}).empty());
 
+    // Above the size limit nothing is grouped (and nothing is allocated quadratically).
+    const std::vector<ImageSignature> many(MAX_GROUPED_IMAGES + 1, a0);
+    const auto g3 = groupSimilar(many);
+    assert(g3.size() == many.size() && g3.front() == 0 && g3.back() == many.size() - 1);
+
     std::puts("similarity-test: all checks passed");
     return 0;
 }

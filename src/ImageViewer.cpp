@@ -2180,6 +2180,11 @@ void ImageViewer::groupSimilarImages() {
         return;
     }
 
+    if (mImages.size() > MAX_GROUPED_IMAGES) {
+        tlog::warning("Not grouping: {} images open, the limit is {}. Close some images or filter the list first.", mImages.size(), MAX_GROUPED_IMAGES);
+        return;
+    }
+
     const auto start = chrono::steady_clock::now();
 
     vector<ImageSignature> signatures;

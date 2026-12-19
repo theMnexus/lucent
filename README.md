@@ -13,7 +13,7 @@ Lucent is a fork of [tev](https://github.com/Tom94/tev) by Thomas Müller. It ke
 
 ## Memory
 
-Test machine: Apple M4 Pro, 48 GB, macOS 27. The test opens 30 Sony ARW files and selects each one once.
+Measured on an Apple Silicon Mac with `footprint`. The test opens 30 Sony ARW files and selects each one once.
 
 | | tev 2.14.0 | Lucent |
 |---|---|---|
@@ -54,7 +54,7 @@ Accuracy on real shoots. The reference groups come from EXIF capture time (frame
   - Two separate brackets of the same bathroom ended up in one group.
   - One long-exposure bracket stayed together, where the reference split it into 3 groups, because its frames are more than 3 s apart.
 
-Grouping 50 RAW files takes about 0.3 s. The clustering step is O(n³). That is fine for a few hundred images and becomes slow past a few thousand. The code is in `src/SimilarityGroups.cpp`, and a self-check is in `tests/SimilarityGroupsTest.cpp`.
+Grouping 50 RAW files takes about 0.3 s. The clustering step is O(n³), so Lucent groups at most 1,500 open images at once and shows a warning above that. The code is in `src/SimilarityGroups.cpp`, and a self-check is in `tests/SimilarityGroupsTest.cpp`.
 
 ## Build
 
