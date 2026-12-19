@@ -51,6 +51,8 @@ namespace tev {
 
 // Lucent: grouping signature of an image with resident pixels.
 ImageSignature computeSignature(const Image& image);
+// Lucent (bench): hash of the exact values at 65,536 evenly spread samples per channel.
+uint64_t pixelSampleHash(const Image& image);
 
 class ImageViewer final : public nanogui::Screen {
 public:
@@ -330,15 +332,20 @@ private:
     struct Bench {
         bool enabled = false;
         size_t expected = 0;
-        int phase = 0; // 0 waiting for loads, 1 sequential, 2 random, 3 done
-        size_t step = 0;
+        size_t passes = 1;
+        bool shot = false;
+        int phase = 0; // 0 wait for loads, 1 in order, 2 random, 3 scrub (held key), 9 pause for a window shot, 10 done
+        size_t step = 0, pass = 0;
         std::vector<size_t> order;
         std::shared_ptr<Image> target;
         bool targetWasResident = false;
         bool waitedFrame = false;
         std::chrono::steady_clock::time_point stepStart, created = std::chrono::steady_clock::now();
-        std::vector<std::pair<double, bool>> latencies[3]; // ms, was resident
+        std::vector<std::pair<double, bool>> latencies[4]; // ms, was resident
         size_t readBackChecked = 0, readBackMismatches = 0;
+        std::unordered_map<const Image*, uint64_t> hashes;
+        size_t scrubIssued = 0;
+        uint64_t decodesAtScrubStart[2] = {0, 0};
     } mBench;
     nanogui::Button* mCollapseGroupsButton = nullptr;
     nanogui::Button* mGroupFilterButton = nullptr;

@@ -6,8 +6,8 @@ Lucent is a fork of [tev](https://github.com/Tom94/tev) by Thomas Müller. It ke
 
 ## Highlights
 
-- **Memory stays bounded, however many images you open.** Lucent keeps decoded pixels for the images you are looking at and the ones next to them, inside a memory budget. Every other image keeps its row, name and group, and is read back from disk when you select it. In the test below, 292 RAW files that need about 41 GB decoded run in under 12 GB.
-- **Flipping stays fast.** About 60 ms for an image in memory. An image that has to be read back takes about one RAW decode, typically 0.3 to 0.9 s.
+- **Memory stays bounded, however many images you open.** Lucent keeps decoded pixels for the images you are looking at and the ones next to them, inside a memory budget. Every other image keeps its row, name and group, and is read back from disk when you select it. In the test below, 292 RAW files that need about 37 GB decoded stay under 12 GB.
+- **Flipping stays fast.** About 30 to 80 ms for an image in memory. An image that has to be read back takes about one RAW decode, 0.3 to 1.7 s; the title bar says "Reading ... from disk" meanwhile. Holding an arrow key over 30 unloaded images starts only a handful of decodes, not 30.
 - **Groups similar images.** Press `M`. Exposure brackets and repeated shots of the same scene go together and get a colored bar. Collapse or expand **one group** with `Z` or a click on its colored strip, all groups with `Shift+Z`. Show one group only with `T`, and jump between groups with `Alt+Down` / `Alt+Up`.
 - **Liquid Glass interface on macOS 26 and later**, with translucent controls and glass around the image.
 - **Runs next to tev.** Own name, bundle id (`io.themnexus.lucent`) and IPC port (`14258`).
@@ -18,11 +18,11 @@ Measured on an Apple Silicon Mac with the built-in benchmark (see below). It ope
 
 | Test | tev 2.14.0 | Lucent |
 |---|---|---|
-| 30 Sony ARW (14 to 24 MP), each selected once | 11 GB | 3.8 GB peak |
-| 292 Sony ARW (about 41 GB decoded), default budget | not tried | 11.5 GB peak, 9.8 GB at the end |
+| 30 Sony ARW (14 MP), each selected once | 11 GB | 3.8 GB peak |
+| 292 Sony ARW, 14 and 24 MP (about 37 GB decoded), default budget | not tried | 11.5 GB peak, 9.7 GB at the end |
 | 292 Sony ARW, `LUCENT_PIXEL_BUDGET_MB=2048` | not tried | 5.0 GB peak |
 
-Pixels that are read back are identical to the first load. The benchmark checked 800 read-backs at 4,096 sample points each and found 0 differences.
+Pixels that are read back match the first load exactly: the benchmark compares the exact float values at 65,536 samples per channel against the first load, and found 0 differences in 251 read-backs (292-file run). The budget covers decoded pixels only; textures, histograms and the app itself add 1.5 to 3.5 GB on top.
 
 What Lucent does differently:
 
@@ -43,9 +43,12 @@ What Lucent does differently:
 | `T` | Show only the current image's group. |
 | `Alt+Down` / `Alt+Up` | First image of the next or previous group. |
 
-**How it works.** Each image is reduced to the ranks of the mean brightness of a 16 × 16 grid, once when it loads. Ranks do not change when only the exposure changes, so a -4 EV and a +4 EV frame of one room match (Spearman correlation). Frames whose EXIF capture times are less than 3 s apart count as one bracket. Groups merge while the average similarity of all their pairs is at least 0.8 (average linkage, with a cached best partner per group, so a run costs about O(n²)). Grouping works for images whose pixels were dropped. It takes 4 ms for 292 images and accepts up to 4,000.
+**How it works.** Each image is reduced to the ranks of the mean brightness of a 16 × 16 grid, once when it loads. Ranks do not change when only the exposure changes, so a -4 EV and a +4 EV frame of one room match (Spearman correlation). Frames whose EXIF capture times are less than 3 s apart count as one bracket. Groups merge while the average similarity of all their pairs is at least 0.8 (average linkage, with a cached best partner per group, so a run costs about O(n²)). Grouping works for images whose pixels were dropped. It takes 5 ms for 292 images; above 4,000 open images it does nothing.
 
-Accuracy: in the app, 50 RAW files in shuffled order (10 five-frame brackets from -4 to +4 EV) came out as 10 of 10 exact groups. A Python prototype of the same method on 292 RAW files got 55 of 60 reference groups exact. Of the 5 differences, 3 are one long-exposure bracket that the time-based reference split into 3 groups and Lucent kept together. The other 2 come from a bathroom shot twice: Lucent put a bracket of the second shoot into the group of the first.
+Accuracy in the app, against reference groups from EXIF capture time (frames less than 3 s apart):
+
+- 50 RAW files in shuffled order (10 five-frame brackets from -4 to +4 EV): 10 of 10 groups exact.
+- 292 RAW files: 56 of 61 reference groups exact. The 5 differences: 3 are one long-exposure bracket (frames more than 3 s apart) that the reference split into 3 groups and Lucent kept together; 2 are two brackets of the same bathroom, shot twice, that Lucent put into one group.
 
 ## Build
 

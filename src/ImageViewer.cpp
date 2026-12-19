@@ -119,6 +119,10 @@ ImageViewer::ImageViewer(
         if (const char* bench = getenv("LUCENT_BENCH"); bench && *bench) {
             mBench.enabled = true;
             mBench.expected = strtoul(bench, nullptr, 10);
+            if (const char* passes = getenv("LUCENT_BENCH_PASSES")) {
+                mBench.passes = std::max<size_t>(1, strtoul(passes, nullptr, 10));
+            }
+            mBench.shot = getenv("LUCENT_BENCH_SHOT") != nullptr;
             tlog::info("BENCH waiting for {} images", mBench.expected);
         }
     }
@@ -1751,6 +1755,9 @@ void ImageViewer::insertImage(shared_ptr<Image> image, size_t index, bool shallS
     // Lucent: grouping uses this signature, so it keeps working after the pixels are evicted.
     if (image->pixelsResident()) {
         image->setSignature(computeSignature(*image));
+        if (mBench.enabled) {
+            mBench.hashes[image.get()] = pixelSampleHash(*image);
+        }
     }
     mPixelBudgetDirty = true;
 
@@ -3403,6 +3410,12 @@ void ImageViewer::updateLayout() {
 }
 
 void ImageViewer::updateTitle() {
+    // Lucent: say that the selected image is on its way, rather than showing the previous one without comment.
+    if (mPendingSelection) {
+        set_caption(fmt::format("Reading {} from disk...", mPendingSelection->shortName()));
+        return;
+    }
+
     if (!mCurrentImage) {
         set_caption("Lucent");
         return;

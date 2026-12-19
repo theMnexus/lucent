@@ -35,7 +35,7 @@ static std::vector<size_t> groupSimilarReference(const std::vector<ImageSignatur
     std::vector<float> sum(n * n, 0.0f);
     for (size_t i = 0; i < n; ++i) {
         for (size_t j = i + 1; j < n; ++j) {
-            sum[i * n + j] = sum[j * n + i] = similarity(sigs[i], sigs[j]);
+            sum[i * n + j] = sum[j * n + i] = similarity(sigs[i], sigs[j], DEFAULT_BRACKET_SECONDS);
         }
     }
     std::vector<size_t> of(n), size(n, 1);
@@ -44,13 +44,14 @@ static std::vector<size_t> groupSimilarReference(const std::vector<ImageSignatur
     }
     std::vector<bool> alive(n, true);
     while (true) {
+        // The first pair (row-major) with the highest mean at or above the threshold.
         float best = threshold;
         size_t A = n, B = n;
         for (size_t a = 0; a < n; ++a) {
             for (size_t b = a + 1; b < n && alive[a]; ++b) {
-                if (alive[b] && sum[a * n + b] / (float)(size[a] * size[b]) > best - 0.0f &&
-                    sum[a * n + b] / (float)(size[a] * size[b]) >= best && (A == n || sum[a * n + b] / (float)(size[a] * size[b]) > best)) {
-                    best = sum[a * n + b] / (float)(size[a] * size[b]);
+                const float mean = sum[a * n + b] / (float)(size[a] * size[b]);
+                if (alive[b] && (A == n ? mean >= best : mean > best)) {
+                    best = mean;
                     A = a;
                     B = b;
                 }
@@ -134,6 +135,12 @@ int main() {
             }
         }
         std::shuffle(set.begin(), set.end(), rng);
+        assert(groupSimilar(set) == groupSimilarReference(set, DEFAULT_SIMILARITY_THRESHOLD));
+
+        // With capture times: brackets within 3 s are exact 1.0 ties, the case where merge order matters most.
+        for (size_t i = 0; i < set.size(); ++i) {
+            set[i].captureTime = (double)(i / 4) * 10.0 + (double)(i % 4);
+        }
         assert(groupSimilar(set) == groupSimilarReference(set, DEFAULT_SIMILARITY_THRESHOLD));
     }
 

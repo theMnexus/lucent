@@ -337,8 +337,10 @@ public:
         ++*mPixelPins;
         return std::shared_ptr<void>{nullptr, [pins = mPixelPins](void*) { --*pins; }};
     }
-    // Lucent: the last prefetch round that still wanted these pixels. A queued prefetch from an older round gives up.
+    // Lucent: the last budget round that still wanted these pixels, and the newest read-back request. A queued read-back from an
+    // older round, or one that a newer request replaced, gives up before decoding.
     std::atomic<uint64_t>& prefetchWantedAt() const { return mPrefetchWantedAt; }
+    std::atomic<uint64_t>& pixelRequestId() const { return mPixelRequestId; }
     uint64_t lastShown() const { return mLastShown; }
     void setLastShown(uint64_t tick) { mLastShown = tick; }
 
@@ -375,6 +377,7 @@ private:
     bool mModifiedInMemory = false; // changed through IPC: the file no longer has the same pixels
     uint64_t mLastShown = 0;
     mutable std::atomic<uint64_t> mPrefetchWantedAt{0};
+    mutable std::atomic<uint64_t> mPixelRequestId{0};
     std::shared_ptr<std::atomic<int>> mPixelPins = std::make_shared<std::atomic<int>>(0);
 };
 
