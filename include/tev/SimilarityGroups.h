@@ -12,8 +12,8 @@ namespace tev {
 inline constexpr size_t SIGNATURE_GRID = 16;
 inline constexpr float DEFAULT_SIMILARITY_THRESHOLD = 0.8f;
 inline constexpr double DEFAULT_BRACKET_SECONDS = 3.0;
-// groupSimilar() is O(n^2) memory and O(n^3) time. Above this many images it does nothing, so the UI cannot freeze for minutes.
-inline constexpr size_t MAX_GROUPED_IMAGES = 1500;
+// groupSimilar() needs n*n floats (64 MB at 4000) and about O(n^2) time. Above this many images it does nothing.
+inline constexpr size_t MAX_GROUPED_IMAGES = 4000;
 
 struct ImageSignature {
     // Ranks of the mean luminance of a 16x16 grid of cells, normalized to zero mean and unit variance. Ranks do not change under any

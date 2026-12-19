@@ -850,6 +850,10 @@ Task<void> prepareTextureChannel(T* data, const Channel* chan, Box2i box, size_t
 }
 
 Texture* Image::texture(span<const string> channelNames, EInterpolationMode minFilter, EInterpolationMode magFilter) & {
+    if (mPixelsEvicted) {
+        return nullptr;
+    }
+
     if (size().x() > maxTextureSize() || size().y() > maxTextureSize()) {
         tlog::error("{} is too large for Texturing. ({}x{})", mName, size().x(), size().y());
         return nullptr;
@@ -1118,6 +1122,7 @@ vector<ChannelGroup> Image::getGroupedChannels(string_view layerName) const {
 }
 
 void Image::updateChannel(const string_view channelName, const Box2i bounds, span<const float> data) {
+    mModifiedInMemory = true;
     Channel* const chan = mutableChannel(channelName);
     if (!chan) {
         tlog::warning("Channel {} could not be updated, because it does not exist.", channelName);
@@ -1160,6 +1165,7 @@ void Image::updateChannel(const string_view channelName, const Box2i bounds, spa
 }
 
 void Image::updateVectorGraphics(bool append, span<const VgCommand> commands) {
+    mModifiedInMemory = true;
     if (!append) {
         mVgCommands.clear();
     }
@@ -1427,6 +1433,76 @@ template <typename T> time_t to_time_t(T timePoint) {
     // not called simultaneously for both clocks) in order to convert to system time.
     using namespace chrono;
     return system_clock::to_time_t(time_point_cast<system_clock::duration>(timePoint - T::clock::now() + system_clock::now()));
+}
+
+size_t Image::residentPixelBytes() const {
+    if (mPixelsEvicted) {
+        return 0;
+    }
+
+    // Several channels can share one interleaved buffer: count each buffer once.
+    vector<const PixelBuffer*> seen;
+    size_t bytes = 0;
+    for (auto& c : mData.channels) {
+        const PixelBuffer* buf = c.hasData() ? c.dataBuf().get() : nullptr;
+        if (buf && ranges::find(seen, buf) == seen.end()) {
+            seen.push_back(buf);
+            bytes += buf->sizeBytes();
+        }
+    }
+
+    return bytes;
+}
+
+bool Image::canEvictPixels() const {
+    if (mPixelsEvicted || mModifiedInMemory || *mPixelPins > 0 || mData.channels.empty() || !mVgCommands.empty()) {
+        return false;
+    }
+
+    // Must be able to read the very same pixels back from the file.
+    error_code ec;
+    if (mPath.empty() || !fs::is_regular_file(mPath, ec) || ec) {
+        return false;
+    }
+
+    const auto modified = fs::last_write_time(mPath, ec);
+    return !ec && modified == mFileLastModified;
+}
+
+bool Image::evictPixels() {
+    if (!canEvictPixels()) {
+        return false;
+    }
+
+    for (auto& c : mData.channels) {
+        c.releaseData();
+    }
+
+    mTextures.clear();
+    mPixelsEvicted = true;
+    return true;
+}
+
+optional<string> Image::adoptPixelsFrom(Image& fresh) {
+    if (!mPixelsEvicted) {
+        return nullopt;
+    }
+
+    auto& mine = mData.channels;
+    auto& theirs = fresh.mData.channels;
+    if (mine.size() != theirs.size()) {
+        return fmt::format("{} changed: {} channels instead of {}.", mName, theirs.size(), mine.size());
+    }
+
+    for (size_t i = 0; i < mine.size(); ++i) {
+        if (mine[i].name() != theirs[i].name() || mine[i].size() != theirs[i].size() || !theirs[i].hasData()) {
+            return fmt::format("{} changed since it was opened (channel {}).", mName, mine[i].name());
+        }
+    }
+
+    mine = std::move(theirs);
+    mPixelsEvicted = false;
+    return nullopt;
 }
 
 string Image::toString() const {

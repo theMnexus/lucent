@@ -19,6 +19,7 @@
 #pragma once
 
 #include <tev/Box.h>
+#include <tev/SimilarityGroups.h>
 #include <tev/Channel.h>
 #include <tev/Colors.h>
 #include <tev/Common.h>
@@ -29,6 +30,8 @@
 #include <nanogui/texture.h>
 
 #include <algorithm>
+#include <atomic>
+#include <optional>
 #include <array>
 #include <atomic>
 #include <expected>
@@ -317,6 +320,28 @@ public:
     size_t similarityGroup() const { return mSimilarityGroup; }
     void setSimilarityGroup(size_t group) { mSimilarityGroup = group; }
 
+    // Lucent: grouping signature, computed once while the pixels are resident.
+    const ImageSignature& signature() const { return mSignature; }
+    void setSignature(const ImageSignature& signature) { mSignature = signature; }
+
+    // Lucent: pixel eviction. An evicted image keeps its metadata (size, channel names, groups, attributes) but no pixel data. Only an
+    // image that can be read back identically from its file may be evicted. Main thread only, except pinPixels().
+    bool pixelsResident() const { return !mPixelsEvicted; }
+    size_t residentPixelBytes() const;
+    bool canEvictPixels() const;
+    bool evictPixels();
+    // Takes the pixels of a freshly loaded copy of this image. Returns an error message if the copy does not match.
+    std::optional<std::string> adoptPixelsFrom(Image& fresh);
+    // Keeps the pixels from being evicted while the returned handle lives. Use it around reads on other threads.
+    std::shared_ptr<void> pinPixels() const {
+        ++*mPixelPins;
+        return std::shared_ptr<void>{nullptr, [pins = mPixelPins](void*) { --*pins; }};
+    }
+    // Lucent: the last prefetch round that still wanted these pixels. A queued prefetch from an older round gives up.
+    std::atomic<uint64_t>& prefetchWantedAt() const { return mPrefetchWantedAt; }
+    uint64_t lastShown() const { return mLastShown; }
+    void setLastShown(uint64_t tick) { mLastShown = tick; }
+
 private:
     static std::atomic<int> sId;
 
@@ -344,6 +369,13 @@ private:
     int mId;
 
     size_t mSimilarityGroup = 0;
+    ImageSignature mSignature;
+
+    bool mPixelsEvicted = false;
+    bool mModifiedInMemory = false; // changed through IPC: the file no longer has the same pixels
+    uint64_t mLastShown = 0;
+    mutable std::atomic<uint64_t> mPrefetchWantedAt{0};
+    std::shared_ptr<std::atomic<int>> mPixelPins = std::make_shared<std::atomic<int>>(0);
 };
 
 // Modifies `data` and returns the new size of the data after reorientation.

@@ -321,6 +321,10 @@ public:
     size_t stride() const { return mDataStride; }
 
     std::shared_ptr<PixelBuffer>& dataBuf() & { return mData; }
+
+    // Lucent: drop the pixels but keep name, size and format info. Readers must check hasData() first.
+    void releaseData() { mData.reset(); }
+    bool hasData() const { return mData != nullptr; }
     const std::shared_ptr<PixelBuffer>& dataBuf() const & { return mData; }
 
     EPixelFormat desiredPixelFormat() const { return mDesiredPixelFormat; }

@@ -40,12 +40,17 @@
 #include <nanogui/textbox.h>
 
 #include <chrono>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <unordered_set>
 #include <vector>
 
 namespace tev {
+
+// Lucent: grouping signature of an image with resident pixels.
+ImageSignature computeSignature(const Image& image);
 
 class ImageViewer final : public nanogui::Screen {
 public:
@@ -297,8 +302,44 @@ private:
     void setGroupFilterToCurrent(bool enabled);
     void selectNeighborGroup(bool forward);
     size_t mGroupFilter = 0; // 0 = show all groups
-    void setGroupsCollapsed(bool collapsed);
-    bool mGroupsCollapsed = false; // one row per group: the current image if it is in the group, else the first member
+    void setAllGroupsCollapsed(bool collapsed);
+    void toggleGroupCollapsed(size_t group);
+    // Collapsed groups show one row: the current image if it is in the group, else the first member.
+    std::unordered_set<size_t> mCollapsedGroups;
+
+    // Lucent: pixel memory budget. Images outside it keep their row but drop their pixels, and are read back from disk on demand.
+    void enforcePixelBudget();
+    void requestPixels(const std::shared_ptr<Image>& image, bool prefetch = false);
+    void finishPixelRestore(const std::shared_ptr<Image>& image, uint64_t requestId, const ImageLoadResult& result);
+    void dropPixelRequest(const std::shared_ptr<Image>& image, uint64_t requestId);
+    std::shared_ptr<Image> selectionAnchor() const { return mPendingSelection ? mPendingSelection : mCurrentImage; }
+    size_t mPixelBudgetBytes = 0;
+    bool mPixelBudgetDirty = false;
+    std::shared_ptr<std::atomic<uint64_t>> mPrefetchRound = std::make_shared<std::atomic<uint64_t>>(0);
+    uint64_t mShowTick = 0;
+    std::shared_ptr<Image> mPendingSelection, mPendingReference; // waiting for their pixels
+    struct PixelRequest {
+        uint64_t id;
+        bool prefetch;
+    };
+    std::map<std::shared_ptr<Image>, PixelRequest> mRestoring;
+    uint64_t mPixelRequestCounter = 0;
+
+    // Lucent: LUCENT_BENCH=<image count> runs a scripted, keyboard-free measurement and quits. See benchTick().
+    void benchTick();
+    struct Bench {
+        bool enabled = false;
+        size_t expected = 0;
+        int phase = 0; // 0 waiting for loads, 1 sequential, 2 random, 3 done
+        size_t step = 0;
+        std::vector<size_t> order;
+        std::shared_ptr<Image> target;
+        bool targetWasResident = false;
+        bool waitedFrame = false;
+        std::chrono::steady_clock::time_point stepStart, created = std::chrono::steady_clock::now();
+        std::vector<std::pair<double, bool>> latencies[3]; // ms, was resident
+        size_t readBackChecked = 0, readBackMismatches = 0;
+    } mBench;
     nanogui::Button* mCollapseGroupsButton = nullptr;
     nanogui::Button* mGroupFilterButton = nullptr;
 

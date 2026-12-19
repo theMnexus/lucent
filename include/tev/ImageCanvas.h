@@ -26,6 +26,7 @@
 
 #include <nanogui/canvas.h>
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -40,6 +41,8 @@ struct CanvasStatistics {
     std::vector<nanogui::Color> histogramColors;
     int nChannels;
     int histogramZero;
+    // Lucent: skipped because a newer request came in before it started. Never shown; canvasStatistics() asks again.
+    bool stale = false;
 };
 
 class ImageCanvas final : public nanogui::Canvas {
@@ -192,6 +195,9 @@ private:
     std::optional<Box2i> mCrop;
 
     std::unordered_map<std::string, std::shared_ptr<Lazy<std::shared_ptr<CanvasStatistics>>>> mCanvasStatistics;
+    // Lucent: bumped by every new statistics request. A request that is no longer the newest when it starts skips its work, so fast
+    // flipping does not pile up full-resolution float copies (about 390 MB each for a 24 MP image).
+    std::shared_ptr<std::atomic<int>> mStatisticsGeneration = std::make_shared<std::atomic<int>>(0);
     std::unordered_map<int, std::vector<std::string>> mImageIdToCanvasStatisticsKey;
 
     chroma_t mInspectionChroma = rec709Chroma();

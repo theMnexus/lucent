@@ -95,7 +95,13 @@ public:
     size_t id() const { return mId; }
 
     // Lucent: similar-images group, drawn as a colored bar on the left edge. 0 = none.
-    void setGroup(size_t group) { mGroup = group; }
+    void setGroup(size_t group) {
+        if (group != mGroup) {
+            preferred_size_changed();
+            mGroup = group;
+            mSizeForWhichCutoffWasComputed = {0};
+        }
+    }
     size_t group() const { return mGroup; }
 
     // Lucent: number of group members hidden behind this button while groups are collapsed.
@@ -107,6 +113,17 @@ public:
         }
     }
     std::string idText() const { return mHiddenCount > 0 ? std::to_string(mId) + " +" + std::to_string(mHiddenCount) : std::to_string(mId); }
+
+    // Lucent: the first visible row of a group shows a disclosure triangle; a click on the left strip toggles that group.
+    void setGroupHead(bool isHead, bool collapsed) {
+        mIsGroupHead = isHead;
+        mGroupCollapsed = collapsed;
+    }
+    void setGroupToggleCallback(const std::function<void(size_t)>& callback) { mGroupToggleCallback = callback; }
+    // `p` in the parent's coordinates, like mouse_button_event.
+    bool hitsGroupToggle(const nanogui::Vector2i& p) const { return mGroup != 0 && contains(p) && p.x() - m_pos.x() < GROUP_TOGGLE_WIDTH; }
+    static constexpr int GROUP_TOGGLE_WIDTH = 18;
+    int groupIndent() const { return mGroup != 0 ? 12 : 0; }
 
     void setHighlightRange(size_t begin, size_t end);
 
@@ -132,6 +149,9 @@ private:
     size_t mId = 0;
     size_t mGroup = 0;
     size_t mHiddenCount = 0;
+    bool mIsGroupHead = false;
+    bool mGroupCollapsed = false;
+    std::function<void(size_t)> mGroupToggleCallback;
     size_t mCutoff = 0;
     mutable nanogui::Vector2i mSizeForWhichCutoffWasComputed = {0};
 

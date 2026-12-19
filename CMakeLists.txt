@@ -185,7 +185,9 @@ set(TEV_SOURCES
     include/tev/ImageButton.h src/ImageButton.cpp
     include/tev/ImageCanvas.h src/ImageCanvas.cpp
     include/tev/ImageViewer.h src/ImageViewer.cpp
+    src/ImageViewerMemory.cpp
     include/tev/SimilarityGroups.h src/SimilarityGroups.cpp
+    include/tev/PixelBudget.h src/PixelBudget.cpp
     include/tev/Ipc.h src/Ipc.cpp
     include/tev/Lazy.h src/Lazy.cpp
     include/tev/MultiGraph.h src/MultiGraph.cpp
@@ -249,6 +251,9 @@ endif()
 add_executable(similarity-test EXCLUDE_FROM_ALL tests/SimilarityGroupsTest.cpp src/SimilarityGroups.cpp)
 target_include_directories(similarity-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(similarity-test PRIVATE cxx_std_23)
+add_executable(pixel-budget-test EXCLUDE_FROM_ALL tests/PixelBudgetTest.cpp src/PixelBudget.cpp)
+target_include_directories(pixel-budget-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_features(pixel-budget-test PRIVATE cxx_std_23)
 
 target_include_directories(tev PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include

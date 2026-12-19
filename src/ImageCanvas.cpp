@@ -735,8 +735,14 @@ shared_ptr<Lazy<shared_ptr<CanvasStatistics>>> ImageCanvas::canvasStatistics() {
     const string key = buildKey().str();
     const auto iter = mCanvasStatistics.find(key);
     if (iter != end(mCanvasStatistics)) {
-        return iter->second;
+        if (!(iter->second->isReady() && iter->second->get()->stale)) {
+            return iter->second;
+        }
+
+        mCanvasStatistics.erase(iter); // skipped earlier: compute it now
     }
+
+    const int generation = ++*mStatisticsGeneration;
 
     promise<shared_ptr<CanvasStatistics>> promise;
     mCanvasStatistics.insert(make_pair(key, make_shared<Lazy<shared_ptr<CanvasStatistics>>>(promise.get_future())));
@@ -756,6 +762,10 @@ shared_ptr<Lazy<shared_ptr<CanvasStatistics>>> ImageCanvas::canvasStatistics() {
     invokeTaskDetached(
         [image = mImage,
          reference = mReference,
+         imagePin = mImage->pinPixels(),
+         referencePin = mReference ? mReference->pinPixels() : nullptr,
+         generation,
+         currentGeneration = mStatisticsGeneration,
          requestedChannelGroup = mRequestedChannelGroup,
          metric = mMetric,
          region = cropInImageCoords(),
@@ -766,6 +776,29 @@ shared_ptr<Lazy<shared_ptr<CanvasStatistics>>> ImageCanvas::canvasStatistics() {
          priority = ++sId,
          p = std::move(promise)]() mutable -> Task<void> {
             co_await ThreadPool::global().enqueueCoroutine(priority);
+
+            // Lucent: at most 2 statistics at a time, each holds a full float copy of the image. A request that is no longer the newest
+            // gives up while it waits for its turn.
+            static atomic<int> sRunning{0};
+            constexpr int MAX_RUNNING = 2;
+            while (true) {
+                if (currentGeneration->load() != generation) {
+                    auto skipped = make_shared<CanvasStatistics>();
+                    skipped->stale = true;
+                    p.set_value(skipped);
+                    co_return;
+                }
+
+                int running = sRunning.load();
+                if (running < MAX_RUNNING && sRunning.compare_exchange_weak(running, running + 1)) {
+                    break;
+                }
+
+                co_await ThreadPool::global().enqueueCoroutine(priority); // yield, try again
+            }
+
+            const auto release = ScopeGuard{[] { --sRunning; }};
+
             p.set_value(
                 co_await computeCanvasStatistics(
                     image, reference, requestedChannelGroup, metric, region, chroma, transfer, adaptWhitePoint, premultipliedAlpha, priority

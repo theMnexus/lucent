@@ -107,7 +107,8 @@ HelpWindow::HelpWindow(Widget* parent, weak_ptr<Ipc> weakIpc, function<void()> c
     addRow(imageSelection, "Space", "Toggle playback of images as video");
     addRow(imageSelection, "M", "Group similar images (brackets, same scene)");
     addRow(imageSelection, "T", "Show only the current image's group");
-    addRow(imageSelection, "Z", "Collapse/expand groups (one row per group)");
+    addRow(imageSelection, "Z or click a group's colored strip", "Collapse/expand that group");
+    addRow(imageSelection, "Shift+Z", "Collapse/expand all groups");
     addRow(imageSelection, "Alt+Down/Up", "Select next/previous group");
 
     addRow(imageSelection, "Click & Drag or H/J/K/L (+Shift/Ctrl)", "Translate image");

@@ -20,6 +20,7 @@
 #include <tev/Image.h>
 #include <tev/ImageViewer.h>
 #include <tev/MacGlass.h>
+#include <tev/PixelBudget.h>
 #include <tev/SimilarityGroups.h>
 #include <tev/WaylandClipboard.h>
 #include <tev/imageio/ImageLoader.h>
@@ -41,7 +42,9 @@
 #include <nanogui/theme.h>
 #include <nanogui/vscrollpanel.h>
 #ifdef __APPLE__
+#    include <mach/mach.h>
 #    include <nanogui/metal.h>
+#    include <sys/sysctl.h>
 #endif
 
 #include <chrono>
@@ -103,6 +106,22 @@ ImageViewer::ImageViewer(
     Screen{size, "Lucent", true, maximize, false, true, true, floatBuffer}, mImagesLoader{imagesLoader}, mIpc{ipc}, mMaximizedLaunch{maximize} {
 
     m_theme->m_message_warning_icon = FA_EXCLAMATION_CIRCLE;
+
+    {
+        uint64_t physicalMemory = 16ull << 30;
+#ifdef __APPLE__
+        size_t len = sizeof(physicalMemory);
+        sysctlbyname("hw.memsize", &physicalMemory, &len, nullptr, 0);
+#endif
+        mPixelBudgetBytes = defaultPixelBudgetBytes(physicalMemory, getenv("LUCENT_PIXEL_BUDGET_MB"));
+        tlog::info("Pixel memory budget: {} MB (set LUCENT_PIXEL_BUDGET_MB to change).", mPixelBudgetBytes >> 20);
+
+        if (const char* bench = getenv("LUCENT_BENCH"); bench && *bench) {
+            mBench.enabled = true;
+            mBench.expected = strtoul(bench, nullptr, 10);
+            tlog::info("BENCH waiting for {} images", mBench.expected);
+        }
+    }
 
 #ifdef __APPLE__
     // Lucent glass theme: translucent controls over the system blur, thin light edges, blue accent for active state.
@@ -836,9 +855,10 @@ ImageViewer::ImageViewer(
             mGroupFilterButton->set_flags(Button::ToggleButton);
             mGroupFilterButton->set_change_callback([this](bool value) { setGroupFilterToCurrent(value); });
 
-            mCollapseGroupsButton = makeGroupButton({}, FA_COMPRESS, "Collapse groups to one row each, or expand them again (Z)");
+            mCollapseGroupsButton =
+                makeGroupButton({}, FA_COMPRESS, "Collapse all groups to one row each, or expand them (Shift+Z). Z or a click on a group's colored strip toggles one group.");
             mCollapseGroupsButton->set_flags(Button::ToggleButton);
-            mCollapseGroupsButton->set_change_callback([this](bool value) { setGroupsCollapsed(value); });
+            mCollapseGroupsButton->set_change_callback([this](bool value) { setAllGroupsCollapsed(value); });
 
             makeGroupButton([this] { selectNeighborGroup(false); }, FA_ARROW_UP, "Previous group (Alt+Up)");
             makeGroupButton([this] { selectNeighborGroup(true); }, FA_ARROW_DOWN, "Next group (Alt+Down)");
@@ -906,7 +926,8 @@ bool ImageViewer::mouse_button_event(const Vector2i& p, int button, bool down, i
 
             for (size_t i = 0; i < buttons.size(); ++i) {
                 const auto* imgButton = dynamic_cast<ImageButton*>(buttons[i]);
-                if (imgButton->visible() && imgButton->contains(relMousePos) && !imgButton->textBoxVisible()) {
+                if (imgButton->visible() && imgButton->contains(relMousePos) && !imgButton->textBoxVisible() &&
+                    !imgButton->hitsGroupToggle(relMousePos)) {
                     mDraggingStartPosition = relMousePos - imgButton->position();
                     mDragType = EMouseDragType::ImageButtonDrag;
                     mDraggedImageButtonId = i;
@@ -1271,7 +1292,11 @@ bool ImageViewer::keyboard_event(int key, int scancode, int action, int modifier
         }
 
         if (key == GLFW_KEY_Z && action == GLFW_PRESS && !mImages.empty()) {
-            setGroupsCollapsed(!mGroupsCollapsed);
+            if (modifiers & GLFW_MOD_SHIFT) {
+                setAllGroupsCollapsed(mCollapsedGroups.empty());
+            } else if (mCurrentImage && mCurrentImage->similarityGroup() != 0) {
+                toggleGroupCollapsed(mCurrentImage->similarityGroup());
+            }
             return true;
         }
 
@@ -1310,7 +1335,7 @@ bool ImageViewer::keyboard_event(int key, int scancode, int action, int modifier
             if (key != GLFW_KEY_TAB && (modifiers & GLFW_MOD_SHIFT)) {
                 selectReference(nextImage(mCurrentReference, Backward));
             } else {
-                selectImage(nextImage(mCurrentImage, Backward));
+                selectImage(nextImage(selectionAnchor(), Backward));
             }
 
             return true;
@@ -1321,7 +1346,7 @@ bool ImageViewer::keyboard_event(int key, int scancode, int action, int modifier
             if (key != GLFW_KEY_TAB && (modifiers & GLFW_MOD_SHIFT)) {
                 selectReference(nextImage(mCurrentReference, Forward));
             } else {
-                selectImage(nextImage(mCurrentImage, Forward));
+                selectImage(nextImage(selectionAnchor(), Forward));
             }
 
             return true;
@@ -1381,7 +1406,11 @@ bool ImageViewer::keyboard_event(int key, int scancode, int action, int modifier
     return true;
 }
 
-void ImageViewer::focusWindow() { glfwFocusWindow(m_glfw_window); }
+void ImageViewer::focusWindow() {
+    if (!mBench.enabled) {
+        glfwFocusWindow(m_glfw_window);
+    }
+}
 
 void ImageViewer::draw(NVGcontext* ctx) {
 #ifdef __APPLE__
@@ -1461,12 +1490,12 @@ void ImageViewer::draw_contents() {
         if (now - mLastPlaybackFrameTime > maxPlaybackLag) {
             // If lagging behind too far, drop the frames, but otherwise...
             mLastPlaybackFrameTime = now;
-            selectImage(nextImage(mCurrentImage, Forward), false);
+            selectImage(nextImage(selectionAnchor(), Forward), false);
         } else {
             // ...advance by as many frames as the user-specified FPS would demand, given the elapsed time since the last render.
             while (now - mLastPlaybackFrameTime >= secondsPerFrame) {
                 mLastPlaybackFrameTime += chrono::duration_cast<chrono::steady_clock::duration>(secondsPerFrame);
-                selectImage(nextImage(mCurrentImage, Forward), false);
+                selectImage(nextImage(selectionAnchor(), Forward), false);
             }
         }
     }
@@ -1520,6 +1549,15 @@ void ImageViewer::draw_contents() {
     // mTaskQueue contains jobs that should be executed on the main thread. It is useful for handling callbacks from background threads
     while (auto task = mTaskQueue.tryPop()) {
         (*task)();
+    }
+
+    if (mPixelBudgetDirty) {
+        mPixelBudgetDirty = false;
+        enforcePixelBudget();
+    }
+
+    if (mBench.enabled) {
+        benchTick();
     }
 
     for (auto it = begin(mToBump); it != end(mToBump);) {
@@ -1705,8 +1743,16 @@ void ImageViewer::insertImage(shared_ptr<Image> image, size_t index, bool shallS
 
     button->setCaptionChangeCallback([this]() { mRequiresFilterUpdate = true; });
 
+    button->setGroupToggleCallback([this](size_t group) { toggleGroupCollapsed(group); });
+
     mImageButtonContainer->add_child((int)index, button);
     mImages.insert(begin(mImages) + index, image);
+
+    // Lucent: grouping uses this signature, so it keeps working after the pixels are evicted.
+    if (image->pixelsResident()) {
+        image->setSignature(computeSignature(*image));
+    }
+    mPixelBudgetDirty = true;
 
     mShouldFooterBeVisible |= image->channelGroups().size() > 1;
     // The following call will make sure the footer becomes visible if the previous line enabled it.
@@ -1759,6 +1805,13 @@ void ImageViewer::moveImageInList(size_t oldIndex, size_t newIndex) {
 }
 
 void ImageViewer::removeImage(shared_ptr<Image> image) {
+    if (mPendingSelection == image) {
+        mPendingSelection = nullptr;
+    }
+    if (mPendingReference == image) {
+        mPendingReference = nullptr;
+    }
+
     const auto id = imageId(image);
     if (!id) {
         return;
@@ -1848,6 +1901,10 @@ void ImageViewer::replaceImage(shared_ptr<Image> image, shared_ptr<Image> replac
 
     // If we already have the image selected, we must re-select it regardless of the `shallSelect` parameter.
     shallSelect |= currentId == id;
+    if (mPendingSelection == image) {
+        mPendingSelection = nullptr;
+        shallSelect = true;
+    }
 
     const auto referenceId = imageId(mCurrentReference);
 
@@ -1908,6 +1965,12 @@ void ImageViewer::updateImage(string_view imageName, bool shallSelect, string_vi
         return;
     }
 
+    if (!image->pixelsResident()) {
+        tlog::warning("Image {} was unloaded to save memory. Reading it back now; send the update again.", imageName);
+        requestPixels(image);
+        return;
+    }
+
     tlog::debug(
         "Updating image: name=\"{}\" channel={} bounds=[{}, {}] data.size={} shallSelect={}",
         imageName,
@@ -1951,6 +2014,19 @@ void ImageViewer::updateImageVectorGraphics(string_view imageName, bool shallSel
 }
 
 void ImageViewer::selectImage(const shared_ptr<Image>& image, bool stopPlayback) {
+    // Lucent: an evicted image is read back first. The selection moves when its pixels are in (finishPixelRestore).
+    if (image && !image->pixelsResident()) {
+        mPendingSelection = image;
+        requestPixels(image);
+        mPixelBudgetDirty = true; // prefetch around it too
+        return;
+    }
+
+    mPendingSelection = nullptr;
+    if (image) {
+        image->setLastShown(++mShowTick);
+    }
+
     // Once the selected image has been updated, reflect that in the image info window.
     const auto imageInfoGuard = ScopeGuard{[this]() {
         if (mImageInfoWindow) {
@@ -2001,7 +2077,7 @@ void ImageViewer::selectImage(const shared_ptr<Image>& image, bool stopPlayback)
     mCurrentImage = image;
     mImageCanvas->setImage(mCurrentImage);
     trimTextures();
-    if (mGroupsCollapsed) {
+    if (!mCollapsedGroups.empty()) {
         mRequiresFilterUpdate = true;
     }
 
@@ -2113,6 +2189,7 @@ void ImageViewer::trimTextures() {
         mRecentTextured.resize(MAX_TEXTURED_IMAGES);
     }
 
+    mPixelBudgetDirty = true;
     for (const auto& img : mImages) {
         const bool keep = ranges::any_of(mRecentTextured, [&](const weak_ptr<Image>& w) { return w.lock() == img; });
         if (!keep) {
@@ -2122,7 +2199,7 @@ void ImageViewer::trimTextures() {
 }
 
 // Mean luminance of a SIGNATURE_GRID^2 grid of cells, 4x4 samples per cell, from the image's first channel group.
-static ImageSignature computeSignature(const Image& image) {
+ImageSignature computeSignature(const Image& image) {
     ImageSignature empty;
     const auto groups = image.channelGroups();
     if (groups.empty()) {
@@ -2190,7 +2267,7 @@ void ImageViewer::groupSimilarImages() {
     vector<ImageSignature> signatures;
     signatures.reserve(mImages.size());
     for (const auto& image : mImages) {
-        signatures.push_back(computeSignature(*image));
+        signatures.push_back(image->signature());
     }
 
     const auto cluster = groupSimilar(signatures);
@@ -2239,8 +2316,12 @@ void ImageViewer::groupSimilarImages() {
         tlog::debug("group {}: {}", image->similarityGroup(), image->name());
     }
 
-    // A group filter from an earlier run may point to a different set now.
+    // A group filter or collapsed groups from an earlier run may point to different sets now.
     mGroupFilter = 0;
+    mCollapsedGroups.clear();
+    if (mCollapseGroupsButton) {
+        mCollapseGroupsButton->set_pushed(false);
+    }
     if (mGroupFilterButton) {
         mGroupFilterButton->set_pushed(false);
     }
@@ -2250,10 +2331,36 @@ void ImageViewer::groupSimilarImages() {
     redraw();
 }
 
-void ImageViewer::setGroupsCollapsed(bool collapsed) {
-    mGroupsCollapsed = collapsed;
+void ImageViewer::setAllGroupsCollapsed(bool collapsed) {
+    mCollapsedGroups.clear();
+    if (collapsed) {
+        for (const auto& image : mImages) {
+            if (image->similarityGroup() != 0) {
+                mCollapsedGroups.insert(image->similarityGroup());
+            }
+        }
+    }
+
     if (mCollapseGroupsButton) {
-        mCollapseGroupsButton->set_pushed(collapsed);
+        mCollapseGroupsButton->set_pushed(!mCollapsedGroups.empty());
+    }
+
+    updateFilter();
+    requestLayoutUpdate();
+    redraw();
+}
+
+void ImageViewer::toggleGroupCollapsed(size_t group) {
+    if (group == 0) {
+        return;
+    }
+
+    if (!mCollapsedGroups.erase(group)) {
+        mCollapsedGroups.insert(group);
+    }
+
+    if (mCollapseGroupsButton) {
+        mCollapseGroupsButton->set_pushed(!mCollapsedGroups.empty());
     }
 
     updateFilter();
@@ -2328,6 +2435,17 @@ void ImageViewer::selectNeighborGroup(bool forward) {
 }
 
 void ImageViewer::selectReference(const shared_ptr<Image>& image) {
+    if (image && !image->pixelsResident()) {
+        mPendingReference = image;
+        requestPixels(image);
+        return;
+    }
+
+    mPendingReference = nullptr;
+    if (image) {
+        image->setLastShown(++mShowTick);
+    }
+
     if (!image) {
         auto& buttons = mImageButtonContainer->children();
         for (size_t i = 0; i < buttons.size(); ++i) {
@@ -3137,10 +3255,10 @@ void ImageViewer::updateFilter() {
 
         // Lucent: collapsed groups keep one visible row each. The current image represents its group, so selection never disappears.
         unordered_map<size_t, size_t> representative, hidden; // group -> image index, group -> hidden members
-        if (mGroupsCollapsed) {
+        if (!mCollapsedGroups.empty()) {
             for (size_t i = 0; i < mImages.size(); ++i) {
                 const size_t g = mImages[i]->similarityGroup();
-                if (g == 0 || !visible[i]) {
+                if (g == 0 || !visible[i] || !mCollapsedGroups.contains(g)) {
                     continue;
                 }
 
@@ -3152,19 +3270,23 @@ void ImageViewer::updateFilter() {
 
             for (size_t i = 0; i < mImages.size(); ++i) {
                 const size_t g = mImages[i]->similarityGroup();
-                if (g != 0 && visible[i] && representative[g] != i) {
+                if (g != 0 && visible[i] && mCollapsedGroups.contains(g) && representative[g] != i) {
                     visible[i] = false;
                 }
             }
         }
 
         vector<string> activeImageNames;
+        unordered_set<size_t> seenGroups;
         size_t id = 1;
         for (size_t i = 0; i < mImages.size(); ++i) {
             ImageButton* ib = dynamic_cast<ImageButton*>(mImageButtonContainer->children()[i]);
             ib->set_visible(visible[i]);
             const size_t g = mImages[i]->similarityGroup();
-            ib->setHiddenCount(mGroupsCollapsed && g != 0 && visible[i] ? hidden[g] - 1 : 0);
+            const bool collapsed = g != 0 && mCollapsedGroups.contains(g);
+            ib->setHiddenCount(collapsed && visible[i] ? hidden[g] - 1 : 0);
+            ib->setGroup(g);
+            ib->setGroupHead(g != 0 && visible[i] && seenGroups.insert(g).second, collapsed);
             if (ib->visible()) {
                 ib->setId(id++);
                 activeImageNames.emplace_back(ib->caption());

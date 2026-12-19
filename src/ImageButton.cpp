@@ -58,7 +58,7 @@ Vector2i ImageButton::preferred_size_impl(NVGcontext* ctx) const {
     const string idString = idText();
     const float idSize = nvgTextBounds(ctx, 0, 0, idString.data(), idString.data() + idString.size(), nullptr);
 
-    m_preferred_size_cache = Vector2i(static_cast<int>(getCaptionWidth(ctx, 0) + idSize) + 15, m_font_size + 6);
+    m_preferred_size_cache = Vector2i(static_cast<int>(getCaptionWidth(ctx, 0) + idSize) + 15 + groupIndent(), m_font_size + 6);
 
     mSizeForWhichCutoffWasComputed = Vector2i(-1);
 
@@ -72,6 +72,14 @@ bool ImageButton::mouse_button_event(const Vector2i& p, int button, bool down, i
 
     if (!m_enabled || !down) {
         return false;
+    }
+
+    // Lucent: the colored strip of a grouped row collapses or expands that group, without selecting the row.
+    if (button == GLFW_MOUSE_BUTTON_1 && !(modifiers & GLFW_MOD_SHIFT) && hitsGroupToggle(p)) {
+        if (mGroupToggleCallback) {
+            mGroupToggleCallback(mGroup);
+        }
+        return true;
     }
 
     if (mCanBeReference && (button == GLFW_MOUSE_BUTTON_2 || (button == GLFW_MOUSE_BUTTON_1 && modifiers & GLFW_MOD_SHIFT))) {
@@ -201,7 +209,7 @@ void ImageButton::draw(NVGcontext* ctx) {
 
         const auto boundsView = codePointOffsets | views::transform([&, ctx](size_t offset) { return getCaptionWidth(ctx, offset); });
 
-        const auto it = ranges::lower_bound(boundsView, m_size.x() - 25 - idSize, greater{});
+        const auto it = ranges::lower_bound(boundsView, m_size.x() - 25 - idSize - groupIndent(), greater{});
         if (it != boundsView.end()) {
             mCutoff = codePointOffsets.at(distance(boundsView.begin(), it));
         }
@@ -246,7 +254,25 @@ void ImageButton::draw(NVGcontext* ctx) {
     nvgFontFace(ctx, "sans-bold");
     nvgTextAlign(ctx, NVG_ALIGN_LEFT | NVG_ALIGN_BOTTOM);
     nvgFillColor(ctx, idColor);
-    nvgText(ctx, m_pos.x() + 5, textPos.y(), idString.data(), idString.data() + idString.size());
+    nvgText(ctx, m_pos.x() + 5 + groupIndent(), textPos.y(), idString.data(), idString.data() + idString.size());
+
+    // Disclosure triangle on the first row of a group: pointing right when collapsed, down when expanded.
+    if (mGroup != 0 && mIsGroupHead) {
+        const float cx = m_pos.x() + 11.0f, cy = center.y();
+        nvgBeginPath(ctx);
+        if (mGroupCollapsed) {
+            nvgMoveTo(ctx, cx - 2.5f, cy - 4.0f);
+            nvgLineTo(ctx, cx + 3.0f, cy);
+            nvgLineTo(ctx, cx - 2.5f, cy + 4.0f);
+        } else {
+            nvgMoveTo(ctx, cx - 4.0f, cy - 2.5f);
+            nvgLineTo(ctx, cx + 4.0f, cy - 2.5f);
+            nvgLineTo(ctx, cx, cy + 3.0f);
+        }
+        nvgClosePath(ctx);
+        nvgFillColor(ctx, idColor);
+        nvgFill(ctx);
+    }
 }
 
 void ImageButton::setHighlightRange(size_t begin, size_t end) {

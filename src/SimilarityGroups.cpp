@@ -108,7 +108,8 @@ vector<size_t> groupSimilar(span<const ImageSignature> signatures, float thresho
         return each; // every image on its own
     }
 
-    // ponytail: O(n^3) average linkage on a dense n*n matrix. ~1 s for 1000 images. Use nearest-neighbor chains if lists get larger.
+    // Average linkage with a cached best partner per cluster: the same merges as rescanning all pairs every round (the globally best
+    // pair merges first), but a merge only recomputes the rows whose best partner changed. About O(n^2) instead of O(n^3).
     vector<float> pairSum(n * n, 0.0f);
     for (size_t i = 0; i < n; ++i) {
         for (size_t j = i + 1; j < n; ++j) {
@@ -118,54 +119,83 @@ vector<size_t> groupSimilar(span<const ImageSignature> signatures, float thresho
 
     vector<size_t> clusterOf(n), clusterSize(n, 1);
     iota(clusterOf.begin(), clusterOf.end(), 0);
-    vector<bool> alive(n, true);
+    vector<char> alive(n, 1);
 
-    while (true) {
-        float best = threshold;
-        size_t bestA = n, bestB = n;
-        for (size_t a = 0; a < n; ++a) {
-            if (!alive[a]) {
-                continue;
-            }
+    const auto mean = [&](size_t a, size_t b) { return pairSum[a * n + b] / (float)(clusterSize[a] * clusterSize[b]); };
 
-            for (size_t b = a + 1; b < n; ++b) {
-                if (!alive[b]) {
-                    continue;
-                }
-
-                const float mean = pairSum[a * n + b] / (float)(clusterSize[a] * clusterSize[b]);
-                if (mean >= best) {
-                    best = mean;
-                    bestA = a;
-                    bestB = b;
+    constexpr size_t NONE = numeric_limits<size_t>::max();
+    vector<size_t> best(n, NONE);
+    vector<float> bestValue(n, -numeric_limits<float>::infinity());
+    const auto updateBest = [&](size_t a) {
+        best[a] = NONE;
+        bestValue[a] = -numeric_limits<float>::infinity();
+        for (size_t b = 0; b < n; ++b) {
+            if (b != a && alive[b]) {
+                const float v = mean(a, b);
+                // Ties go to the lower index, like a row-major scan.
+                if (v > bestValue[a] || (v == bestValue[a] && b < best[a])) {
+                    bestValue[a] = v;
+                    best[a] = b;
                 }
             }
         }
+    };
 
-        if (bestA == n) {
+    for (size_t a = 0; a < n; ++a) {
+        updateBest(a);
+    }
+
+    while (true) {
+        size_t a = NONE;
+        for (size_t k = 0; k < n; ++k) {
+            if (alive[k] && best[k] != NONE && bestValue[k] >= threshold && (a == NONE || bestValue[k] > bestValue[a])) {
+                a = k;
+            }
+        }
+
+        if (a == NONE) {
             break;
         }
 
-        for (size_t k = 0; k < n; ++k) {
-            pairSum[bestA * n + k] += pairSum[bestB * n + k];
-            pairSum[k * n + bestA] = pairSum[bestA * n + k];
+        size_t b = best[a];
+        if (b < a) {
+            swap(a, b); // keep the lower index, like the plain scan
         }
 
-        alive[bestB] = false;
-        clusterSize[bestA] += clusterSize[bestB];
+        for (size_t k = 0; k < n; ++k) {
+            pairSum[a * n + k] += pairSum[b * n + k];
+            pairSum[k * n + a] = pairSum[a * n + k];
+        }
+
+        alive[b] = 0;
+        clusterSize[a] += clusterSize[b];
         for (auto& c : clusterOf) {
-            if (c == bestB) {
-                c = bestA;
+            if (c == b) {
+                c = a;
+            }
+        }
+
+        updateBest(a);
+        for (size_t k = 0; k < n; ++k) {
+            if (!alive[k] || k == a) {
+                continue;
+            }
+
+            if (best[k] == a || best[k] == b) {
+                updateBest(k); // its partner changed: rescan
+            } else if (const float v = mean(k, a); v > bestValue[k] || (v == bestValue[k] && a < best[k])) {
+                bestValue[k] = v;
+                best[k] = a;
             }
         }
     }
 
     // Renumber 0..k-1 by first appearance.
-    vector<size_t> result(n), remap(n, numeric_limits<size_t>::max());
+    vector<size_t> result(n), remap(n, NONE);
     size_t next = 0;
     for (size_t i = 0; i < n; ++i) {
         auto& id = remap[clusterOf[i]];
-        if (id == numeric_limits<size_t>::max()) {
+        if (id == NONE) {
             id = next++;
         }
         result[i] = id;

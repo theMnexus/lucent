@@ -2,59 +2,50 @@
 
 **A fast, low-memory HDR & RAW image viewer for macOS, with a Liquid Glass interface and smart grouping of similar photos.**
 
-Lucent is a fork of [tev](https://github.com/Tom94/tev) by Thomas Müller. It keeps everything tev does (EXR, HDR, RAW, JPEG XL, AVIF, HEIC, image comparison, exact pixel values, tonemapping, false color, IPC) and adds the things that matter when you open dozens of large camera files at once.
+Lucent is a fork of [tev](https://github.com/Tom94/tev) by Thomas Müller. It keeps everything tev does (EXR, HDR, RAW, JPEG XL, AVIF, HEIC, image comparison, exact pixel values, tonemapping, false color, IPC) and adds what matters when you open hundreds of large camera files at once.
 
 ## Highlights
 
-- **Uses about 70% less memory.** Thirty 14 to 24 MP Sony RAW files, flipped through once: tev 2.14.0 needs 11 GB, Lucent needs 3.3 GB.
-- **Groups similar images.** Press `M`. Exposure brackets and repeated shots of the same scene go together and get a colored bar. Collapse each group to one row with `Z`, show one group only with `T`, and jump between groups with `Alt+Down` / `Alt+Up`.
-- **Liquid Glass interface on macOS 26 and later.** The window uses the system glass material. Controls are translucent with a blue accent for the active state. Empty space around the image shows the glass instead of a checkerboard.
-- **Runs next to tev.** Lucent has its own name, bundle id (`io.themnexus.lucent`) and IPC port (`14258`).
+- **Memory stays bounded, however many images you open.** Lucent keeps decoded pixels for the images you are looking at and the ones next to them, inside a memory budget. Every other image keeps its row, name and group, and is read back from disk when you select it. In the test below, 292 RAW files that need about 41 GB decoded run in under 12 GB.
+- **Flipping stays fast.** About 60 ms for an image in memory. An image that has to be read back takes about one RAW decode, typically 0.3 to 0.9 s.
+- **Groups similar images.** Press `M`. Exposure brackets and repeated shots of the same scene go together and get a colored bar. Collapse or expand **one group** with `Z` or a click on its colored strip, all groups with `Shift+Z`. Show one group only with `T`, and jump between groups with `Alt+Down` / `Alt+Up`.
+- **Liquid Glass interface on macOS 26 and later**, with translucent controls and glass around the image.
+- **Runs next to tev.** Own name, bundle id (`io.themnexus.lucent`) and IPC port (`14258`).
 
 ## Memory
 
-Measured on an Apple Silicon Mac with `footprint`. The test opens 30 Sony ARW files and selects each one once.
+Measured on an Apple Silicon Mac with the built-in benchmark (see below). It opens the files, selects every image in list order, then 40 random images, and reads the process's physical footprint.
 
-| | tev 2.14.0 | Lucent |
+| Test | tev 2.14.0 | Lucent |
 |---|---|---|
-| Total memory (`footprint`) | 11 GB | 3.3 GB |
-| Decoded pixel data (CPU) | 6.1 GB | 2.4 GB |
-| GPU textures | 4.5 GB | 0.7 GB |
+| 30 Sony ARW (14 to 24 MP), each selected once | 11 GB | 3.8 GB peak |
+| 292 Sony ARW (about 41 GB decoded), default budget | not tried | 11.5 GB peak, 9.8 GB at the end |
+| 292 Sony ARW, `LUCENT_PIXEL_BUDGET_MB=2048` | not tried | 5.0 GB peak |
 
-Fifty RAW files (forty 24 MP and ten 14 MP) use 6.8 GB in Lucent.
+Pixels that are read back are identical to the first load. The benchmark checked 800 read-backs at 4,096 sample points each and found 0 differences.
 
-What changed:
+What Lucent does differently:
 
-1. **GPU textures are kept for 4 images only:** the current image, the reference image and the 2 most recently viewed images. tev kept a full-size texture of every image you had ever looked at until you closed it. On Apple Silicon, GPU memory is system RAM. An image you come back to uploads again in a few milliseconds. Each set of channels also keeps only one texture, so a filter change no longer adds a second full-size copy. See `ImageViewer::trimTextures()`.
-2. **Freed decode buffers go back to the OS.** macOS malloc keeps freed blocks of 30 to 130 MB resident ("Malloc Large (empty)" in `vmmap`). RAW decoding creates many of them. With RAW files this cache held more memory than the images themselves. Lucent starts with `MallocLargeCache=0`: it re-executes itself once at launch, so the setting also applies when you open the app from Finder. See `main()` in `src/main.cpp`.
-
-Decoded pixel data stays in memory on purpose. Lucent needs it for exact pixel values, statistics and image comparison.
+1. **Pixel budget.** By default it uses 25% of physical memory, between 1 GB and 8 GB. Set `LUCENT_PIXEL_BUDGET_MB` to change it. The current image, the reference image, the 4 most recently viewed images and 2 neighbors on each side are always kept. Over the budget, Lucent drops the pixels of images that were never shown or shown longest ago first, and among those the farthest from the current image. The image's metadata, group and signature stay. Only images that can be read back unchanged are dropped: the file must exist and be unmodified, and the image must not have been changed through IPC.
+2. **Neighbor prefetch.** The 2 images on each side of the current one are read back in the background, so browsing in order rarely waits. A click always goes ahead of prefetches, and prefetches that are no longer needed give up before decoding.
+3. **At most 4 decodes at once.** Set `LUCENT_DECODE_LIMIT` to change it. Opening hundreds of RAW files at once used to add about 7 GB of decode buffers on top of the images.
+4. **At most 2 histogram computations at once.** Each holds a full float copy of the image, about 390 MB at 24 MP. Requests for images you already flipped past are skipped. Before this change, flipping fast pushed the footprint up by about 8 GB.
+5. **GPU textures for 4 images only.** On Apple Silicon, GPU memory is system RAM.
+6. **Freed decode buffers go back to the OS.** Lucent starts with `MallocLargeCache=0`, so macOS malloc does not keep freed 30 to 130 MB blocks resident.
 
 ## Similar-image groups
 
-| Key | Button | Action |
-|---|---|---|
-| `M` | group icon | Group similar images. Members of a group move next to each other in the list and get the same colored bar. |
-| `Z` | compress icon | Collapse every group to one row, or expand the groups again. A collapsed row shows how many images it hides, for example `3 +4`. The current image always represents its group. |
-| `T` | filter icon | Show only the group of the current image. Press again to show all images. |
-| `Alt+Down` / `Alt+Up` | arrows | Select the first image of the next or previous group. While `T` is on, the filter moves along with you. |
+| Key or mouse | Action |
+|---|---|
+| `M` | Group similar images. Members move next to each other and share a colored bar. |
+| `Z`, or a click on a group's colored strip | Collapse or expand that group. A collapsed group shows one row, for example `3 +4`, with a triangle on its first row. The current image always represents its group. |
+| `Shift+Z` (or the compress button) | Collapse or expand all groups. |
+| `T` | Show only the current image's group. |
+| `Alt+Down` / `Alt+Up` | First image of the next or previous group. |
 
-With groups collapsed, `Down`/`Up` and playback step through one image per group. This is a quick way to review a shoot scene by scene.
+**How it works.** Each image is reduced to the ranks of the mean brightness of a 16 × 16 grid, once when it loads. Ranks do not change when only the exposure changes, so a -4 EV and a +4 EV frame of one room match (Spearman correlation). Frames whose EXIF capture times are less than 3 s apart count as one bracket. Groups merge while the average similarity of all their pairs is at least 0.8 (average linkage, with a cached best partner per group, so a run costs about O(n²)). Grouping works for images whose pixels were dropped. It takes 4 ms for 292 images and accepts up to 4,000.
 
-### How grouping works
-
-- **Picture content.** Lucent reduces each image to the mean brightness of a 16 × 16 grid. Then it replaces every cell by its rank. The ranks stay almost the same when only the exposure changes, so a -4 EV frame and a +4 EV frame of the same room match. Two images are compared with the correlation of their ranks (Spearman).
-- **Capture time.** Images whose EXIF capture times are less than 3 s apart count as one bracket. This catches frames that are too dark or too bright to compare by content.
-- **Clustering.** Groups merge while the average similarity of all their image pairs is at least 0.8 (average linkage). This is stricter than linking single pairs, so two different rooms do not chain together through one similar frame.
-
-Accuracy on real shoots. The reference groups come from EXIF capture time (frames less than 3 s apart).
-
-- **In the app:** 50 RAW files in shuffled order (10 five-frame brackets from -4 to +4 EV): 10 of 10 groups exact, and the members of each group end up next to each other in the list.
-- **Prototype of the same method** (Python, on the JPEG previews embedded in the RAW files, not on Lucent's decoded pixels): 292 RAW files, 55 of 60 reference groups exact. The 5 differences:
-  - Two separate brackets of the same bathroom ended up in one group.
-  - One long-exposure bracket stayed together, where the reference split it into 3 groups, because its frames are more than 3 s apart.
-
-Grouping 50 RAW files takes about 0.3 s. The clustering step is O(n³), so Lucent groups at most 1,500 open images at once and shows a warning above that. The code is in `src/SimilarityGroups.cpp`, and a self-check is in `tests/SimilarityGroupsTest.cpp`.
+Accuracy: in the app, 50 RAW files in shuffled order (10 five-frame brackets from -4 to +4 EV) came out as 10 of 10 exact groups. A Python prototype of the same method on 292 RAW files got 55 of 60 reference groups exact. Of the 5 differences, 3 are one long-exposure bracket that the time-based reference split into 3 groups and Lucent kept together. The other 2 come from a bathroom shot twice: Lucent put a bracket of the second shoot into the group of the first.
 
 ## Build
 
@@ -74,10 +65,18 @@ To install, copy `build/Lucent.app` to `/Applications`. Then you can use it like
 /Applications/Lucent.app/Contents/MacOS/Lucent image1.exr image2.ARW
 ```
 
-Run the grouping self-check:
+Run the self-checks:
 
 ```sh
-cmake --build build --target similarity-test && ./build/similarity-test
+cmake --build build --target similarity-test pixel-budget-test
+./build/similarity-test && ./build/pixel-budget-test
+```
+
+Run the benchmark. It never takes keyboard focus, and it quits when done:
+
+```sh
+open -n -g --env LUCENT_BENCH=<number of files> --stdout bench.log -a build/Lucent.app --args --hostname=127.0.0.1:14999 <files...>
+grep BENCH bench.log
 ```
 
 The memory, grouping and glass changes are written for macOS. The grouping code is platform-independent. Linux and Windows builds follow upstream tev, but this fork does not test them.
