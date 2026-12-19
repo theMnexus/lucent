@@ -474,6 +474,13 @@ UberShader::UberShader(RenderPass* renderPass, float ditherScale) {
                 val = float4(applyMetric(difference, referenceVal.rgb, metric), (val.a + referenceVal.a) * 0.5f);
             }
 
+            // Lucent: outside the image(s) and with no background color set, let the window glass show through.
+            const bool outsideImage = (!hasImage || any(vert.imageUv < 0.0f) || any(vert.imageUv > 1.0f)) &&
+                (!hasReference || any(vert.referenceUv < 0.0f) || any(vert.referenceUv > 1.0f));
+            if (outsideImage && bgColor.a == 0.0f) {
+                return float4(0.0f);
+            }
+
             val += bgColor * (1.0f - val.a);
             float4 color = float4(
                 applyTonemap(

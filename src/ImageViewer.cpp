@@ -19,6 +19,7 @@
 #include <tev/Colors.h>
 #include <tev/Image.h>
 #include <tev/ImageViewer.h>
+#include <tev/MacGlass.h>
 #include <tev/WaylandClipboard.h>
 #include <tev/imageio/ImageLoader.h>
 #include <tev/imageio/ImageSaver.h>
@@ -101,6 +102,35 @@ ImageViewer::ImageViewer(
 
     m_theme->m_message_warning_icon = FA_EXCLAMATION_CIRCLE;
 
+#ifdef __APPLE__
+    // Lucent glass theme: translucent controls over the system blur, thin light edges, blue accent for active state.
+    {
+        Theme& t = *m_theme;
+        t.m_button_corner_radius = 7;
+        t.m_window_corner_radius = 12;
+        t.m_text_color = Color{240, 240, 245, 235};
+        t.m_disabled_text_color = Color{240, 240, 245, 90};
+        t.m_text_color_shadow = Color{0, 0, 0, 0};
+        t.m_border_light = Color{255, 255, 255, 38};
+        t.m_border_medium = Color{255, 255, 255, 18};
+        t.m_border_dark = Color{0, 0, 0, 50};
+        t.m_button_gradient_top_unfocused = Color{255, 255, 255, 26};
+        t.m_button_gradient_bot_unfocused = Color{255, 255, 255, 12};
+        t.m_button_gradient_top_focused = Color{255, 255, 255, 44};
+        t.m_button_gradient_bot_focused = Color{255, 255, 255, 24};
+        t.m_button_gradient_top_pushed = Color{70, 140, 255, 150};
+        t.m_button_gradient_bot_pushed = Color{40, 110, 245, 130};
+        t.m_window_fill_unfocused = Color{28, 28, 32, 215};
+        t.m_window_fill_focused = Color{32, 32, 38, 228};
+        t.m_window_header_gradient_top = Color{255, 255, 255, 22};
+        t.m_window_header_gradient_bot = Color{255, 255, 255, 8};
+        t.m_window_header_sep_top = Color{255, 255, 255, 30};
+        t.m_window_header_sep_bot = Color{0, 0, 0, 40};
+        t.m_window_popup = Color{36, 36, 42, 240};
+        t.m_drop_shadow = Color{0, 0, 0, 110};
+    }
+#endif
+
     // At this point we no longer need the standalone console (if it exists).
     toggleConsole();
 
@@ -140,7 +170,12 @@ ImageViewer::ImageViewer(
     // handle monitor changes as well as the case where glfwGetWindowCurrentMonitor() did not work yet.
     updateCurrentMonitorSize();
 
+#ifdef __APPLE__
+    enableGlassBackdrop(m_glfw_window);
+    m_background = Color{0.0f, 0.0f}; // Fully clear: the system blur behind the window shows through.
+#else
     m_background = Color{0.23f, 1.0f};
+#endif
 
     mVerticalScreenSplit = new Widget{this};
     mVerticalScreenSplit->set_layout(new BoxLayout{Orientation::Vertical, Alignment::Fill});
@@ -1293,6 +1328,30 @@ bool ImageViewer::keyboard_event(int key, int scancode, int action, int modifier
 }
 
 void ImageViewer::focusWindow() { glfwFocusWindow(m_glfw_window); }
+
+void ImageViewer::draw(NVGcontext* ctx) {
+#ifdef __APPLE__
+    // Lucent: frosted panel behind the sidebar, with a thin highlight on its right edge.
+    if (mSidebar && mSidebar->visible()) {
+        const Vector2f pos{mSidebar->absolute_position()};
+        const Vector2f size{mSidebar->size()};
+
+        nvgBeginPath(ctx);
+        nvgRect(ctx, pos.x(), pos.y(), size.x(), size.y());
+        nvgFillPaint(ctx, nvgLinearGradient(ctx, pos.x(), pos.y(), pos.x(), pos.y() + size.y(), Color{255, 255, 255, 16}, Color{255, 255, 255, 6}));
+        nvgFill(ctx);
+
+        nvgBeginPath(ctx);
+        nvgMoveTo(ctx, pos.x() + size.x() - 0.5f, pos.y());
+        nvgLineTo(ctx, pos.x() + size.x() - 0.5f, pos.y() + size.y());
+        nvgStrokeWidth(ctx, 1.0f);
+        nvgStrokeColor(ctx, Color{255, 255, 255, 34});
+        nvgStroke(ctx);
+    }
+#endif
+
+    Screen::draw(ctx);
+}
 
 void ImageViewer::draw_contents() {
     if (!mInitialized) {

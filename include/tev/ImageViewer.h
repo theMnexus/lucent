@@ -70,6 +70,7 @@ public:
     void focusWindow();
 
     void draw_contents() override;
+    void draw(NVGcontext* ctx) override;
 
     void updateColorCapabilities();
 

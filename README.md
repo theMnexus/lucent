@@ -6,6 +6,7 @@ Changes in this fork:
 - Lower memory use. Test: 30 Sony ARW files, flipped through once. tev 2.14.0: 11 GB, 16.1 s to load. Lucent: 3.2 GB, 6.5 s to load.
   - GPU textures are kept only for the current image, the reference image and the 2 most recently viewed images. Others upload again when you come back. On Apple Silicon, GPU memory is system RAM. Textures: 4.5 GB -> 0.6 GB.
   - macOS malloc kept freed decode buffers resident ("Malloc Large (empty)" in `vmmap`). Lucent starts with `MallocLargeCache=0` (it re-execs itself once to set it). CPU memory: 6.1 GB -> 2.4 GB.
+- Liquid Glass window on macOS 26 and newer (`NSGlassEffectView`; older macOS gets a blur). Translucent buttons with a blue accent for active state, frosted sidebar, glass shows around the image. Code: `src/MacGlass.mm`, theme in the `ImageViewer` constructor, outside-image transparency in the Metal shader (`src/UberShader.cpp`).
 - Only one texture per channel set. A filter change no longer keeps a second full-size copy.
 - New name, bundle id `io.themnexus.lucent`, IPC port `14258`, so Lucent and tev can run side by side.
 
