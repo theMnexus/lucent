@@ -211,6 +211,8 @@ public:
     bool isInterleaved(std::span<const std::string> channelNames, size_t desiredStride) const;
 
     nanogui::Texture* texture(std::span<const std::string> channelNames, EInterpolationMode minFilter, EInterpolationMode magFilter) &;
+    // Frees GPU textures. They are re-uploaded from the CPU copy on the next draw. Main thread only.
+    void clearTextures() { mTextures.clear(); }
 
     std::span<const std::string> channelsInGroup(std::string_view groupName) const &;
     void ungroup(std::string_view groupName);

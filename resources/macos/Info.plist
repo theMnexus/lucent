@@ -20,15 +20,15 @@
         </dict>
     </array>
     <key>CFBundleExecutable</key>
-    <string>tev</string>
+    <string>Lucent</string>
     <key>CFBundleIconFile</key>
     <string>icon.icns</string>
     <key>CFBundleIdentifier</key>
-    <string>org.tom94.tev</string>
+    <string>io.themnexus.lucent</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>tev</string>
+    <string>Lucent</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleSignature</key>
@@ -40,7 +40,7 @@
     <key>CSResourcesFileMapped</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>© 2017-2025 Thomas Müller</string>
+    <string>Based on tev © 2017-2025 Thomas Müller. GPLv3.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSHighResolutionCapable</key>

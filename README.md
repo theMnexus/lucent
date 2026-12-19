@@ -1,3 +1,16 @@
+# Lucent
+
+Lucent is a fork of [tev](https://github.com/Tom94/tev) by Thomas Müller, released under the GPLv3 (see `LICENSE.txt`).
+
+Changes in this fork:
+- Lower memory use. GPU textures are kept only for the current image, the reference image and the 2 most recently viewed images. Other images free their textures and upload them again when you come back. On Apple Silicon, GPU memory is system RAM. Test: 30 Sony ARW files (18 to 24 MP), flipped through once. tev 2.14.0 used 11 GB. Lucent uses 6.3 GB. Texture memory fell from 4.5 GB to 0.6 GB.
+- Only one texture per channel set. A filter change no longer keeps a second full-size copy.
+- New name, bundle id `io.themnexus.lucent`, IPC port `14258`, so Lucent and tev can run side by side.
+
+Build on macOS: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j`. The app is `build/Lucent.app`.
+
+---
+
 # tev — The EDR Viewer &nbsp;&nbsp; ![](https://github.com/tom94/tev/workflows/CI/badge.svg)
 
 High dynamic range (HDR) image viewer for people who care about colors.

@@ -287,6 +287,10 @@ private:
 
     std::vector<std::shared_ptr<Image>> mImages;
 
+    // Most recently shown images (newest first) whose GPU textures are kept. See trimTextures().
+    std::vector<std::weak_ptr<Image>> mRecentTextured;
+    void trimTextures();
+
     MultiGraph* mHistogram = nullptr;
     std::unordered_set<std::shared_ptr<Image>> mToBump;
 

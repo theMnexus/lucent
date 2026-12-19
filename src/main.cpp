@@ -256,7 +256,7 @@ static void convertTo(
 }
 
 static int mainFunc(span<const string> arguments) {
-    static const string TEV_STRING = "tev — The EDR Viewer";
+    static const string TEV_STRING = "Lucent, an image viewer based on tev";
     static const string VERSION_STRING = fmt::format("version: " TEV_VERSION " ({})", xsimd::default_arch::name());
     static const string COPYRIGHT_STRING = "copyright: (C) 2017-2026 Thomas Müller <tom94.net>";
     static const string SOURCE_STRING = "source: https://tom94.net/tev";
@@ -379,7 +379,7 @@ static int mainFunc(span<const string> arguments) {
         "HOSTNAME",
         "The hostname to listen on for IPC communication. "
         "tev can have a distinct primary instance for each unique hostname in use. "
-        "Default is 127.0.0.1:14158",
+        "Default is 127.0.0.1:14258",
         {"host", "hostname"},
     };
 

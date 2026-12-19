@@ -897,6 +897,9 @@ Texture* Image::texture(span<const string> channelNames, EInterpolationMode minF
     textureFlags |= Texture::TextureFlags::ShaderWrite;
 #endif
 
+    // Only one texture per channel set: a filter change would otherwise keep a second full-size copy.
+    erase_if(mTextures, [&](const auto& kv) { return ranges::equal(kv.second.channels, channelNames); });
+
     mTextures.emplace(
         piecewise_construct,
         tuple{

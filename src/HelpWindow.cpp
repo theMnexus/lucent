@@ -220,12 +220,12 @@ HelpWindow::HelpWindow(Widget* parent, weak_ptr<Ipc> weakIpc, function<void()> c
 
     addSpacer(about, 5);
 
-    addText(about, "tev — The EDR Viewer", "sans-bold", 46);
+    addText(about, "Lucent", "sans-bold", 46);
     addText(about, fmt::format("version " TEV_VERSION " ({})", xsimd::default_arch::name()), "sans", 26);
 
     addSpacer(about, 20);
 
-    addText(about, "tev was developed by Thomas Müller <tom94.net> and is released under the GPLv3 license.");
+    addText(about, "Lucent is a fork of tev by Thomas Müller <tom94.net>, released under the GPLv3 license.");
     addText(about, "It was built directly or indirectly upon the following amazing third-party libraries.");
 
     addSpacer(about, 20);

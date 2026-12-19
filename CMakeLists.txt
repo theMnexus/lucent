@@ -233,6 +233,7 @@ if (APPLE)
 
     set_target_properties(tev PROPERTIES
         MACOSX_BUNDLE TRUE
+        OUTPUT_NAME Lucent
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/macos/Info.plist"
         MACOSX_BUNDLE_BUNDLE_VERSION ${TEV_VERSION}
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${TEV_VERSION}
@@ -347,8 +348,8 @@ if (APPLE)
     if (CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT OR CMAKE_INSTALL_PREFIX STREQUAL "")
         set(CMAKE_INSTALL_PREFIX "" CACHE PATH "" FORCE)
         install(CODE "
-execute_process(COMMAND rm -f /usr/local/bin/tev)
-execute_process(COMMAND ln -s /Applications/tev.app/Contents/MacOS/tev /usr/local/bin/tev)
+execute_process(COMMAND rm -f /usr/local/bin/lucent)
+execute_process(COMMAND ln -s /Applications/Lucent.app/Contents/MacOS/Lucent /usr/local/bin/lucent)
         ")
     else()
         install(CODE "

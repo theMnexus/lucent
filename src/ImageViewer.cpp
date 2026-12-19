@@ -97,7 +97,7 @@ static constexpr array<pair<ituth273::ETransfer, string_view>, 13> TRANSFERS = {
 ImageViewer::ImageViewer(
     Vector2i size, const shared_ptr<BackgroundImagesLoader>& imagesLoader, weak_ptr<Ipc> ipc, bool maximize, bool showUi, bool floatBuffer
 ) :
-    Screen{size, "tev", true, maximize, false, true, true, floatBuffer}, mImagesLoader{imagesLoader}, mIpc{ipc}, mMaximizedLaunch{maximize} {
+    Screen{size, "Lucent", true, maximize, false, true, true, floatBuffer}, mImagesLoader{imagesLoader}, mIpc{ipc}, mMaximizedLaunch{maximize} {
 
     m_theme->m_message_warning_icon = FA_EXCLAMATION_CIRCLE;
 
@@ -1882,6 +1882,7 @@ void ImageViewer::selectImage(const shared_ptr<Image>& image, bool stopPlayback)
 
     mCurrentImage = image;
     mImageCanvas->setImage(mCurrentImage);
+    trimTextures();
 
     setImageWhiteLevel(mCurrentImage->whiteLevel());
 
@@ -1972,6 +1973,33 @@ void ImageViewer::selectGroup(string_view group) {
     }
 }
 
+void ImageViewer::trimTextures() {
+    // ponytail: fixed count, not a byte budget. On unified memory (Apple Silicon) every texture is RAM, and an 18 MP RGBA F16 texture
+    // with mipmaps is ~200 MB. Without this, every image ever shown keeps its textures until it is closed.
+    static constexpr size_t MAX_TEXTURED_IMAGES = 4; // current + reference + 2 recent, so flipping back and forth stays instant
+
+    for (const auto& img : {mCurrentReference, mCurrentImage}) {
+        if (!img) {
+            continue;
+        }
+
+        erase_if(mRecentTextured, [&](const weak_ptr<Image>& w) { return w.expired() || w.lock() == img; });
+        mRecentTextured.insert(mRecentTextured.begin(), img);
+    }
+
+    erase_if(mRecentTextured, [](const weak_ptr<Image>& w) { return w.expired(); });
+    if (mRecentTextured.size() > MAX_TEXTURED_IMAGES) {
+        mRecentTextured.resize(MAX_TEXTURED_IMAGES);
+    }
+
+    for (const auto& img : mImages) {
+        const bool keep = ranges::any_of(mRecentTextured, [&](const weak_ptr<Image>& w) { return w.lock() == img; });
+        if (!keep) {
+            img->clearTextures();
+        }
+    }
+}
+
 void ImageViewer::selectReference(const shared_ptr<Image>& image) {
     if (!image) {
         auto& buttons = mImageButtonContainer->children();
@@ -2003,6 +2031,7 @@ void ImageViewer::selectReference(const shared_ptr<Image>& image) {
 
     mCurrentReference = image;
     mImageCanvas->setReference(mCurrentReference);
+    trimTextures();
 
     // Ensure the currently active reference button is always fully on-screen
     Widget* activeReferenceButton = nullptr;
@@ -2894,7 +2923,7 @@ void ImageViewer::updateLayout() {
 
 void ImageViewer::updateTitle() {
     if (!mCurrentImage) {
-        set_caption("tev");
+        set_caption("Lucent");
         return;
     }
 
