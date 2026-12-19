@@ -292,6 +292,16 @@ private:
     std::vector<std::weak_ptr<Image>> mRecentTextured;
     void trimTextures();
 
+    // Lucent: similar-images groups.
+    void groupSimilarImages();
+    void setGroupFilterToCurrent(bool enabled);
+    void selectNeighborGroup(bool forward);
+    size_t mGroupFilter = 0; // 0 = show all groups
+    void setGroupsCollapsed(bool collapsed);
+    bool mGroupsCollapsed = false; // one row per group: the current image if it is in the group, else the first member
+    nanogui::Button* mCollapseGroupsButton = nullptr;
+    nanogui::Button* mGroupFilterButton = nullptr;
+
     MultiGraph* mHistogram = nullptr;
     std::unordered_set<std::shared_ptr<Image>> mToBump;
 

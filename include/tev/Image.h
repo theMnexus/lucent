@@ -313,6 +313,10 @@ public:
 
     std::span<const AttributeNode> attributes() const & { return mData.attributes; }
 
+    // Lucent: id of the similar-images group (1, 2, ...), or 0 when the image is not in a group of 2 or more.
+    size_t similarityGroup() const { return mSimilarityGroup; }
+    void setSimilarityGroup(size_t group) { mSimilarityGroup = group; }
+
 private:
     static std::atomic<int> sId;
 
@@ -338,6 +342,8 @@ private:
     std::function<void(int)> mStaleIdCallback;
 
     int mId;
+
+    size_t mSimilarityGroup = 0;
 };
 
 // Modifies `data` and returns the new size of the data after reorientation.

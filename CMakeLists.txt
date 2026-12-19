@@ -185,6 +185,7 @@ set(TEV_SOURCES
     include/tev/ImageButton.h src/ImageButton.cpp
     include/tev/ImageCanvas.h src/ImageCanvas.cpp
     include/tev/ImageViewer.h src/ImageViewer.cpp
+    include/tev/SimilarityGroups.h src/SimilarityGroups.cpp
     include/tev/Ipc.h src/Ipc.cpp
     include/tev/Lazy.h src/Lazy.cpp
     include/tev/MultiGraph.h src/MultiGraph.cpp
@@ -243,6 +244,11 @@ if (APPLE)
         RESOURCE "${RESOURCE_FILES}"
     )
 endif()
+
+# Lucent: self-check for the similar-images grouping. Not built by default: cmake --build build --target similarity-test
+add_executable(similarity-test EXCLUDE_FROM_ALL tests/SimilarityGroupsTest.cpp src/SimilarityGroups.cpp)
+target_include_directories(similarity-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_features(similarity-test PRIVATE cxx_std_23)
 
 target_include_directories(tev PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include

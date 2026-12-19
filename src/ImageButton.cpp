@@ -23,6 +23,7 @@
 #include <nanogui/theme.h>
 
 #include <cctype>
+#include <cmath>
 
 using namespace nanogui;
 using namespace std;
@@ -54,7 +55,7 @@ Vector2i ImageButton::preferred_size_impl(NVGcontext* ctx) const {
 
     nvgFontSize(ctx, m_font_size + 2);
     nvgFontFace(ctx, "sans-bold");
-    const string idString = to_string(mId);
+    const string idString = idText();
     const float idSize = nvgTextBounds(ctx, 0, 0, idString.data(), idString.data() + idString.size(), nullptr);
 
     m_preferred_size_cache = Vector2i(static_cast<int>(getCaptionWidth(ctx, 0) + idSize) + 15, m_font_size + 6);
@@ -173,7 +174,17 @@ void ImageButton::draw(NVGcontext* ctx) {
         nvgFill(ctx);
     }
 
-    const string idString = to_string(mId);
+    if (mGroup != 0) {
+        // Golden-ratio hue steps keep neighboring groups apart in color.
+        const float hue = fmod(mGroup * 0.61803398875f, 1.0f);
+        nvgBeginPath(ctx);
+        // A wider bar marks a collapsed group.
+        nvgRoundedRect(ctx, m_pos.x() + 1, m_pos.y() + 2, mHiddenCount > 0 ? 5.0f : 3.0f, m_size.y() - 4, 1.5f);
+        nvgFillColor(ctx, nvgHSLA(hue, 0.75f, 0.6f, 255));
+        nvgFill(ctx);
+    }
+
+    const string idString = idText();
     if (mHighlightBegin == 0 && mHighlightEnd == 0 && m_size.x() >= preferred_size_impl(ctx).x()) {
         mCutoff = 0;
     } else if (m_size != mSizeForWhichCutoffWasComputed) {

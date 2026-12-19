@@ -105,6 +105,10 @@ HelpWindow::HelpWindow(Widget* parent, weak_ptr<Ipc> weakIpc, function<void()> c
     addRow(imageSelection, "Down/Up or S/W or Ctrl+Tab/Ctrl+Shift+Tab", "Select next/previous image");
     addRow(imageSelection, "Home/End", "Select first/last image");
     addRow(imageSelection, "Space", "Toggle playback of images as video");
+    addRow(imageSelection, "M", "Group similar images (brackets, same scene)");
+    addRow(imageSelection, "T", "Show only the current image's group");
+    addRow(imageSelection, "Z", "Collapse/expand groups (one row per group)");
+    addRow(imageSelection, "Alt+Down/Up", "Select next/previous group");
 
     addRow(imageSelection, "Click & Drag or H/J/K/L (+Shift/Ctrl)", "Translate image");
     addRow(imageSelection, "Click & Drag+C (hold)", "Crop image");

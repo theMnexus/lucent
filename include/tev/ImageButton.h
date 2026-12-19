@@ -94,6 +94,20 @@ public:
 
     size_t id() const { return mId; }
 
+    // Lucent: similar-images group, drawn as a colored bar on the left edge. 0 = none.
+    void setGroup(size_t group) { mGroup = group; }
+    size_t group() const { return mGroup; }
+
+    // Lucent: number of group members hidden behind this button while groups are collapsed.
+    void setHiddenCount(size_t count) {
+        if (count != mHiddenCount) {
+            preferred_size_changed();
+            mHiddenCount = count;
+            mSizeForWhichCutoffWasComputed = {0};
+        }
+    }
+    std::string idText() const { return mHiddenCount > 0 ? std::to_string(mId) + " +" + std::to_string(mHiddenCount) : std::to_string(mId); }
+
     void setHighlightRange(size_t begin, size_t end);
 
     void showTextBox();
@@ -116,6 +130,8 @@ private:
     std::function<void()> mCaptionChangeCallback;
 
     size_t mId = 0;
+    size_t mGroup = 0;
+    size_t mHiddenCount = 0;
     size_t mCutoff = 0;
     mutable nanogui::Vector2i mSizeForWhichCutoffWasComputed = {0};
 

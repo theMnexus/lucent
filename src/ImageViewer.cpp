@@ -20,6 +20,7 @@
 #include <tev/Image.h>
 #include <tev/ImageViewer.h>
 #include <tev/MacGlass.h>
+#include <tev/SimilarityGroups.h>
 #include <tev/WaylandClipboard.h>
 #include <tev/imageio/ImageLoader.h>
 #include <tev/imageio/ImageSaver.h>
@@ -45,6 +46,7 @@
 
 #include <chrono>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 
 using namespace nanogui;
@@ -806,6 +808,40 @@ ImageViewer::ImageViewer(
                 FA_TIMES,
                 fmt::format("Close ({}+W); Close all ({}+Shift+W)", HelpWindow::COMMAND, HelpWindow::COMMAND)
             ));
+        }
+
+        // Lucent: similar-images groups
+        {
+            auto groups = new Widget{mSidebarLayout};
+            groups->set_layout(new GridLayout{Orientation::Horizontal, 5, Alignment::Fill, 5, 1});
+
+            const auto makeGroupButton = [&](function<void()> callback, int icon, string_view tooltip) {
+                auto button = new Button{groups, "", icon};
+                button->set_callback(callback);
+                button->set_tooltip(tooltip);
+                button->set_font_size(15);
+                button->set_enabled(false);
+                button->set_padding({10, 10});
+                mAnyImageButtons.push_back(button);
+                return button;
+            };
+
+            makeGroupButton(
+                [this] { groupSimilarImages(); },
+                FA_OBJECT_GROUP,
+                "Group similar images (M): exposure brackets and shots of the same scene go together, marked by a colored bar."
+            );
+
+            mGroupFilterButton = makeGroupButton({}, FA_FILTER, "Show only the current image's group (T)");
+            mGroupFilterButton->set_flags(Button::ToggleButton);
+            mGroupFilterButton->set_change_callback([this](bool value) { setGroupFilterToCurrent(value); });
+
+            mCollapseGroupsButton = makeGroupButton({}, FA_COMPRESS, "Collapse groups to one row each, or expand them again (Z)");
+            mCollapseGroupsButton->set_flags(Button::ToggleButton);
+            mCollapseGroupsButton->set_change_callback([this](bool value) { setGroupsCollapsed(value); });
+
+            makeGroupButton([this] { selectNeighborGroup(false); }, FA_ARROW_UP, "Previous group (Alt+Up)");
+            makeGroupButton([this] { selectNeighborGroup(true); }, FA_ARROW_DOWN, "Next group (Alt+Down)");
 
             spacer = new Widget{mSidebarLayout};
             spacer->set_height(3);
@@ -1229,6 +1265,21 @@ bool ImageViewer::keyboard_event(int key, int scancode, int action, int modifier
             return true;
         }
 
+        if (key == GLFW_KEY_M && action == GLFW_PRESS && !mImages.empty()) {
+            groupSimilarImages();
+            return true;
+        }
+
+        if (key == GLFW_KEY_Z && action == GLFW_PRESS && !mImages.empty()) {
+            setGroupsCollapsed(!mGroupsCollapsed);
+            return true;
+        }
+
+        if (key == GLFW_KEY_T && action == GLFW_PRESS && !mImages.empty()) {
+            setGroupFilterToCurrent(mGroupFilter == 0);
+            return true;
+        }
+
         if (key == GLFW_KEY_G) {
             if (mGammaSlider->enabled()) {
                 if (modifiers & GLFW_MOD_SHIFT) {
@@ -1248,6 +1299,9 @@ bool ImageViewer::keyboard_event(int key, int scancode, int action, int modifier
                 removeImage(mCurrentImage);
             }
 
+            return true;
+        } else if ((key == GLFW_KEY_UP || key == GLFW_KEY_DOWN) && (modifiers & GLFW_MOD_ALT)) {
+            selectNeighborGroup(key == GLFW_KEY_DOWN);
             return true;
         } else if (
             key == GLFW_KEY_UP || key == GLFW_KEY_W || key == GLFW_KEY_PAGE_UP ||
@@ -1486,6 +1540,7 @@ void ImageViewer::draw_contents() {
     if (mRequiresFilterUpdate) {
         updateFilter();
         mRequiresFilterUpdate = false;
+        redraw(); // The new visibility and layout show on the next frame. Without this the list waits for the next input event.
     }
 
     const bool anyImageVisible = mCurrentImage || mCurrentReference ||
@@ -1942,6 +1997,9 @@ void ImageViewer::selectImage(const shared_ptr<Image>& image, bool stopPlayback)
     mCurrentImage = image;
     mImageCanvas->setImage(mCurrentImage);
     trimTextures();
+    if (mGroupsCollapsed) {
+        mRequiresFilterUpdate = true;
+    }
 
     setImageWhiteLevel(mCurrentImage->whiteLevel());
 
@@ -2057,6 +2115,193 @@ void ImageViewer::trimTextures() {
             img->clearTextures();
         }
     }
+}
+
+// Mean luminance of a SIGNATURE_GRID^2 grid of cells, 4x4 samples per cell, from the image's first channel group.
+static ImageSignature computeSignature(const Image& image) {
+    ImageSignature empty;
+    const auto groups = image.channelGroups();
+    if (groups.empty()) {
+        return empty;
+    }
+
+    vector<const Channel*> color;
+    for (const auto& name : groups.front().channels) {
+        if (Channel::tail(name) != "A") {
+            color.push_back(image.channel(name));
+        }
+    }
+
+    const auto size = image.size();
+    if (color.empty() || ranges::any_of(color, [](const Channel* c) { return !c; }) || size.x() < 1 || size.y() < 1) {
+        return empty;
+    }
+
+    static constexpr size_t S = 4; // samples per cell and axis
+    static constexpr size_t N = SIGNATURE_GRID * S;
+    vector<float> cells(SIGNATURE_GRID * SIGNATURE_GRID, 0.0f);
+    for (size_t y = 0; y < N; ++y) {
+        const int py = std::min((int)((y + 0.5f) * size.y() / N), size.y() - 1);
+        for (size_t x = 0; x < N; ++x) {
+            const int px = std::min((int)((x + 0.5f) * size.x() / N), size.x() - 1);
+            const size_t idx = px + (size_t)py * size.x();
+            const float lum = color.size() >= 3 ?
+                0.2126f * color[0]->dynamicAt(idx) + 0.7152f * color[1]->dynamicAt(idx) + 0.0722f * color[2]->dynamicAt(idx) :
+                color[0]->dynamicAt(idx);
+            cells[(y / S) * SIGNATURE_GRID + x / S] += lum;
+        }
+    }
+
+    auto signature = signatureFromCells(cells);
+
+    // Capture time from EXIF, wherever the loader put it in the attribute tree.
+    string dateTime, subSec;
+    const function<void(span<const AttributeNode>)> find = [&](span<const AttributeNode> nodes) {
+        for (const auto& node : nodes) {
+            if (node.name == "DateTimeOriginal" && dateTime.empty()) {
+                dateTime = node.value;
+            } else if (node.name == "SubSecTimeOriginal" && subSec.empty()) {
+                subSec = node.value;
+            }
+            find(node.children);
+        }
+    };
+    find(image.attributes());
+    signature.captureTime = parseExifTime(dateTime, subSec);
+    return signature;
+}
+
+void ImageViewer::groupSimilarImages() {
+    if (mImages.empty()) {
+        return;
+    }
+
+    const auto start = chrono::steady_clock::now();
+
+    vector<ImageSignature> signatures;
+    signatures.reserve(mImages.size());
+    for (const auto& image : mImages) {
+        signatures.push_back(computeSignature(*image));
+    }
+
+    const auto cluster = groupSimilar(signatures);
+    const size_t numClusters = ranges::max(cluster) + 1;
+
+    vector<size_t> clusterSize(numClusters, 0), firstIndex(numClusters, SIZE_MAX);
+    for (size_t i = 0; i < cluster.size(); ++i) {
+        ++clusterSize[cluster[i]];
+        firstIndex[cluster[i]] = std::min(firstIndex[cluster[i]], i);
+    }
+
+    // Group ids 1, 2, ... for groups of 2 or more images, in list order. Single images get 0 (no bar).
+    vector<size_t> groupId(numClusters, 0);
+    size_t numGroups = 0;
+    for (size_t c = 0; c < numClusters; ++c) {
+        if (clusterSize[c] >= 2) {
+            groupId[c] = ++numGroups;
+        }
+    }
+
+    // Put members of a group next to each other, keeping the list order otherwise.
+    vector<size_t> order(mImages.size());
+    std::iota(order.begin(), order.end(), 0);
+    ranges::stable_sort(order, [&](size_t a, size_t b) { return firstIndex[cluster[a]] < firstIndex[cluster[b]]; });
+
+    vector<shared_ptr<Image>> desired;
+    for (size_t i : order) {
+        mImages[i]->setSimilarityGroup(groupId[cluster[i]]);
+        desired.push_back(mImages[i]);
+    }
+
+    for (size_t target = 0; target < desired.size(); ++target) {
+        const auto current = imageId(desired[target]);
+        if (current && *current != target) {
+            moveImageInList(*current, target);
+        }
+    }
+
+    for (size_t i = 0; i < mImages.size(); ++i) {
+        dynamic_cast<ImageButton*>(mImageButtonContainer->child_at((int)i))->setGroup(mImages[i]->similarityGroup());
+    }
+
+    const auto ms = chrono::duration<double, milli>{chrono::steady_clock::now() - start}.count();
+    tlog::info("Grouped {} images into {} groups of 2+ images in {:.1f} ms.", mImages.size(), numGroups, ms);
+    for (const auto& image : mImages) {
+        tlog::debug("group {}: {}", image->similarityGroup(), image->name());
+    }
+
+    // A group filter from an earlier run may point to a different set now.
+    mGroupFilter = 0;
+    if (mGroupFilterButton) {
+        mGroupFilterButton->set_pushed(false);
+    }
+
+    mRequiresFilterUpdate = true;
+    requestLayoutUpdate();
+    redraw();
+}
+
+void ImageViewer::setGroupsCollapsed(bool collapsed) {
+    mGroupsCollapsed = collapsed;
+    if (mCollapseGroupsButton) {
+        mCollapseGroupsButton->set_pushed(collapsed);
+    }
+
+    updateFilter();
+    requestLayoutUpdate();
+    redraw();
+}
+
+void ImageViewer::setGroupFilterToCurrent(bool enabled) {
+    mGroupFilter = enabled && mCurrentImage ? mCurrentImage->similarityGroup() : 0;
+    if (mGroupFilterButton) {
+        mGroupFilterButton->set_pushed(mGroupFilter != 0);
+    }
+
+    updateFilter();
+    requestLayoutUpdate();
+    redraw();
+}
+
+void ImageViewer::selectNeighborGroup(bool forward) {
+    const auto current = imageId(mCurrentImage);
+    if (!current || mImages.empty()) {
+        return;
+    }
+
+    // Single images (group 0) count as their own group.
+    const auto sameGroup = [&](size_t a, size_t b) {
+        return mImages[a]->similarityGroup() != 0 && mImages[a]->similarityGroup() == mImages[b]->similarityGroup();
+    };
+
+    const size_t n = mImages.size();
+    const size_t step = forward ? 1 : n - 1;
+    size_t i = *current;
+    do {
+        i = (i + step) % n;
+    } while (i != *current && sameGroup(i, *current));
+
+    // Going back: land on the first image of that group.
+    if (!forward) {
+        while (sameGroup((i + n - 1) % n, i) && (i + n - 1) % n != *current) {
+            i = (i + n - 1) % n;
+        }
+    }
+
+    const auto target = mImages[i];
+    if (mGroupFilter != 0) {
+        mGroupFilter = target->similarityGroup();
+        if (mGroupFilterButton) {
+            mGroupFilterButton->set_pushed(mGroupFilter != 0);
+        }
+
+        // selectImage() ignores hidden images, so show the new group first.
+        updateFilter();
+    }
+
+    selectImage(target);
+    requestLayoutUpdate();
+    redraw();
 }
 
 void ImageViewer::selectReference(const shared_ptr<Image>& image) {
@@ -2860,11 +3105,43 @@ void ImageViewer::updateFilter() {
             return doesMatch;
         };
 
+        vector<char> visible(mImages.size());
+        for (size_t i = 0; i < mImages.size(); ++i) {
+            ImageButton* ib = dynamic_cast<ImageButton*>(mImageButtonContainer->children()[i]);
+            visible[i] = doesImageMatch(ib->caption(), mImages[i]->channelGroups()) &&
+                (mGroupFilter == 0 || mImages[i]->similarityGroup() == mGroupFilter);
+        }
+
+        // Lucent: collapsed groups keep one visible row each. The current image represents its group, so selection never disappears.
+        unordered_map<size_t, size_t> representative, hidden; // group -> image index, group -> hidden members
+        if (mGroupsCollapsed) {
+            for (size_t i = 0; i < mImages.size(); ++i) {
+                const size_t g = mImages[i]->similarityGroup();
+                if (g == 0 || !visible[i]) {
+                    continue;
+                }
+
+                if (!representative.contains(g) || mImages[i] == mCurrentImage) {
+                    representative[g] = i;
+                }
+                ++hidden[g];
+            }
+
+            for (size_t i = 0; i < mImages.size(); ++i) {
+                const size_t g = mImages[i]->similarityGroup();
+                if (g != 0 && visible[i] && representative[g] != i) {
+                    visible[i] = false;
+                }
+            }
+        }
+
         vector<string> activeImageNames;
         size_t id = 1;
         for (size_t i = 0; i < mImages.size(); ++i) {
             ImageButton* ib = dynamic_cast<ImageButton*>(mImageButtonContainer->children()[i]);
-            ib->set_visible(doesImageMatch(ib->caption(), mImages[i]->channelGroups()));
+            ib->set_visible(visible[i]);
+            const size_t g = mImages[i]->similarityGroup();
+            ib->setHiddenCount(mGroupsCollapsed && g != 0 && visible[i] ? hidden[g] - 1 : 0);
             if (ib->visible()) {
                 ib->setId(id++);
                 activeImageNames.emplace_back(ib->caption());
