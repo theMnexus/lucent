@@ -21,8 +21,13 @@ Measured on an Apple Silicon Mac with the built-in benchmark (see below). It ope
 | 30 Sony ARW (14 MP), each selected once | 11 GB | 3.8 GB peak |
 | 292 Sony ARW, 14 and 24 MP (about 37 GB decoded), default budget | not tried | 11.5 GB peak, 9.7 GB at the end |
 | 292 Sony ARW, `LUCENT_PIXEL_BUDGET_MB=2048` | not tried | 5.0 GB peak |
+| 1,853 JPEG and RAW files, 12 to 45 MP (about 220 GB decoded), one pass | not tried | 14.1 GB peak, 9.9 GB after the pass |
 
 Pixels that are read back match the first load exactly: the benchmark compares the exact float values at 65,536 samples per channel against the first load, and found 0 differences in 251 read-backs (292-file run). The budget covers decoded pixels only; textures, histograms and the app itself add 1.5 to 3.5 GB on top.
+
+With 1,853 files, opening took 7.3 minutes (the decoding itself is the limit) and grouping took 0.35 s. Files of 30 to 45 MP raise the overhead above the budget, because their textures and histogram buffers are larger.
+
+Known limit: while the window is fully hidden (covered or the display is off), the app can stop drawing, and work that waits for the next frame waits too. In the 1,853-file run, 13 of 1,853 steps waited more than 30 s in clusters of a few minutes. This is likely the Metal layer blocking without a timeout (inherited from tev), not confirmed yet.
 
 What Lucent does differently:
 
