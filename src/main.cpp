@@ -34,6 +34,8 @@
 #ifdef __APPLE__
 #    define GLFW_EXPOSE_NATIVE_COCOA
 #    include <GLFW/glfw3native.h>
+#    include <mach-o/dyld.h>
+#    include <unistd.h>
 #endif
 
 #include <iostream>
@@ -914,6 +916,20 @@ int wmain(int argc, wchar_t* argv[]) {
     SetConsoleOutputCP(CP_UTF8);
 #else
 int main(int argc, char* argv[]) {
+#endif
+#ifdef __APPLE__
+    // macOS malloc caches freed large blocks and keeps their pages resident. Image decoding frees many 30-130 MB temporaries, so with RAW
+    // files this cache held more memory than the images themselves. The setting is read only at process start: re-exec once with it set.
+    // Same pid, so Finder launches and "Open with" still work.
+    if (!getenv("MallocLargeCache")) {
+        setenv("MallocLargeCache", "0", 1);
+        char exe[4096];
+        uint32_t exeSize = sizeof(exe);
+        if (_NSGetExecutablePath(exe, &exeSize) == 0) {
+            execv(exe, argv);
+        }
+        // execv only returns on failure: carry on with the default allocator.
+    }
 #endif
     try {
         // This accelerates I/O significantly by allowing C++ to perform its own buffering. Furthermore, this prevents a failure to
