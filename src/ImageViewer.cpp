@@ -1851,11 +1851,15 @@ void ImageViewer::replaceImage(shared_ptr<Image> image, shared_ptr<Image> replac
 
     const auto referenceId = imageId(mCurrentReference);
 
+    // Lucent: a reloaded image stays in its similar-images group.
+    replacement->setSimilarityGroup(image->similarityGroup());
+
     removeImage(image);
     insertImage(replacement, *id, shallSelect);
 
     ib = dynamic_cast<ImageButton*>(mImageButtonContainer->children().at(*id));
     ib->setCaption(caption);
+    ib->setGroup(replacement->similarityGroup());
 
     if (referenceId) {
         selectReference(mImages.at(*referenceId));
@@ -2269,28 +2273,42 @@ void ImageViewer::selectNeighborGroup(bool forward) {
         return;
     }
 
+    const size_t n = mImages.size();
+    const auto group = [&](size_t k) { return mImages[k]->similarityGroup(); };
+    const auto visible = [&](size_t k) { return mImageButtonContainer->child_at((int)k)->visible(); };
     // Single images (group 0) count as their own group.
-    const auto sameGroup = [&](size_t a, size_t b) {
-        return mImages[a]->similarityGroup() != 0 && mImages[a]->similarityGroup() == mImages[b]->similarityGroup();
+    const auto sameGroup = [&](size_t a, size_t b) { return group(a) != 0 && group(a) == group(b); };
+
+    // The image to land on for the group of image k: its first member in list order that can be shown. While the group filter is on,
+    // the filter moves to the new group, so hidden members count too.
+    const auto landingImage = [&](size_t k) -> optional<size_t> {
+        if (group(k) == 0) {
+            return mGroupFilter != 0 || visible(k) ? optional{k} : nullopt;
+        }
+        for (size_t j = 0; j < n; ++j) {
+            if (group(j) == group(k) && (mGroupFilter != 0 || visible(j))) {
+                return j;
+            }
+        }
+        return nullopt;
     };
 
-    const size_t n = mImages.size();
-    const size_t step = forward ? 1 : n - 1;
+    optional<size_t> target;
     size_t i = *current;
-    do {
-        i = (i + step) % n;
-    } while (i != *current && sameGroup(i, *current));
-
-    // Going back: land on the first image of that group.
-    if (!forward) {
-        while (sameGroup((i + n - 1) % n, i) && (i + n - 1) % n != *current) {
-            i = (i + n - 1) % n;
+    for (size_t steps = 1; steps < n && !target; ++steps) {
+        i = forward ? (i + 1) % n : (i + n - 1) % n;
+        if (!sameGroup(i, *current)) {
+            target = landingImage(i);
         }
     }
 
-    const auto target = mImages[i];
+    if (!target) {
+        return;
+    }
+
+    const auto image = mImages[*target];
     if (mGroupFilter != 0) {
-        mGroupFilter = target->similarityGroup();
+        mGroupFilter = image->similarityGroup();
         if (mGroupFilterButton) {
             mGroupFilterButton->set_pushed(mGroupFilter != 0);
         }
@@ -2299,7 +2317,7 @@ void ImageViewer::selectNeighborGroup(bool forward) {
         updateFilter();
     }
 
-    selectImage(target);
+    selectImage(image);
     requestLayoutUpdate();
     redraw();
 }

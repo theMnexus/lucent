@@ -7,12 +7,11 @@ Lucent is a fork of [tev](https://github.com/Tom94/tev) by Thomas Müller. It ke
 ## Highlights
 
 - **Uses about 70% less memory.** Thirty 14 to 24 MP Sony RAW files, flipped through once: tev 2.14.0 needs 11 GB, Lucent needs 3.3 GB.
-- **Loads files faster.** The same 30 files load in 6.5 s instead of 16.1 s.
 - **Groups similar images.** Press `M`. Exposure brackets and repeated shots of the same scene go together and get a colored bar. Collapse each group to one row with `Z`, show one group only with `T`, and jump between groups with `Alt+Down` / `Alt+Up`.
 - **Liquid Glass interface on macOS 26 and later.** The window uses the system glass material. Controls are translucent with a blue accent for the active state. Empty space around the image shows the glass instead of a checkerboard.
 - **Runs next to tev.** Lucent has its own name, bundle id (`io.themnexus.lucent`) and IPC port (`14258`).
 
-## Memory and speed
+## Memory
 
 Test machine: Apple M4 Pro, 48 GB, macOS 27. The test opens 30 Sony ARW files and selects each one once.
 
@@ -21,7 +20,6 @@ Test machine: Apple M4 Pro, 48 GB, macOS 27. The test opens 30 Sony ARW files an
 | Total memory (`footprint`) | 11 GB | 3.3 GB |
 | Decoded pixel data (CPU) | 6.1 GB | 2.4 GB |
 | GPU textures | 4.5 GB | 0.7 GB |
-| Time to load 30 files | 16.1 s | 6.5 s |
 
 Fifty RAW files (forty 24 MP and ten 14 MP) use 6.8 GB in Lucent.
 
@@ -49,12 +47,12 @@ With groups collapsed, `Down`/`Up` and playback step through one image per group
 - **Capture time.** Images whose EXIF capture times are less than 3 s apart count as one bracket. This catches frames that are too dark or too bright to compare by content.
 - **Clustering.** Groups merge while the average similarity of all their image pairs is at least 0.8 (average linkage). This is stricter than linking single pairs, so two different rooms do not chain together through one similar frame.
 
-Accuracy on real shoots. The reference groups come from EXIF capture time.
+Accuracy on real shoots. The reference groups come from EXIF capture time (frames less than 3 s apart).
 
-- 50 RAW files in shuffled order (10 brackets): 10 of 10 groups exact.
-- 292 RAW files (5-frame brackets from -4 to +4 EV): 55 of 60 reference groups exact. All 5 differences were errors in the time-based reference, not in Lucent:
-  - Lucent put two shots of the same room into one group.
-  - Lucent kept one long-exposure bracket together, where the reference had split it into 3 groups.
+- **In the app:** 50 RAW files in shuffled order (10 five-frame brackets from -4 to +4 EV): 10 of 10 groups exact, and the members of each group end up next to each other in the list.
+- **Prototype of the same method** (Python, on the JPEG previews embedded in the RAW files, not on Lucent's decoded pixels): 292 RAW files, 55 of 60 reference groups exact. The 5 differences:
+  - Two separate brackets of the same bathroom ended up in one group.
+  - One long-exposure bracket stayed together, where the reference split it into 3 groups, because its frames are more than 3 s apart.
 
 Grouping 50 RAW files takes about 0.3 s. The clustering step is O(n³). That is fine for a few hundred images and becomes slow past a few thousand. The code is in `src/SimilarityGroups.cpp`, and a self-check is in `tests/SimilarityGroupsTest.cpp`.
 
