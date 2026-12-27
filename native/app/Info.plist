@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Lucent 2</string>
+    <key>CFBundleDisplayName</key><string>Lucent 2</string>
+    <!-- The app it replaced: `open -a Lucent` in scripts and agents must open this one. -->
+    <key>CFBundleAlternateNames</key><array><string>Lucent</string></array>
+    <key>CFBundleExecutable</key><string>Lucent 2</string>
+    <key>CFBundleIdentifier</key><string>io.themnexus.lucent2</string>
+    <key>CFBundleIconFile</key><string>icon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleShortVersionString</key><string>2.0.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSSupportsAutomaticTermination</key><false/>
+    <key>NSSupportsSuddenTermination</key><false/>
+    <key>LSEnvironment</key>
+    <dict><key>MallocLargeCache</key><string>0</string></dict>
+    <key>NSHumanReadableCopyright</key><string>Based on tev © 2017-2025 Thomas Müller. GPLv3.</string>
+    <!-- "Alternate": offered under Open With, never takes a file type away from the app the user has chosen. -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Image</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.image</string><string>public.camera-raw-image</string>
+                <string>io.themnexus.lucent.netpbm</string><string>io.themnexus.lucent.jpeg-xr</string><string>io.themnexus.lucent.fits</string>
+                <string>io.themnexus.lucent.apng</string><string>io.themnexus.lucent.cursor</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Folder of images</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>None</string>
+            <key>LSItemContentTypes</key><array><string>public.folder</string></array>
+        </dict>
+    </array>
+    <!-- Types macOS does not know by itself. -->
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>io.themnexus.lucent.netpbm</string>
+            <key>UTTypeDescription</key><string>Portable map image</string>
+            <key>UTTypeConformsTo</key><array><string>public.image</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>pam</string><string>pnm</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>io.themnexus.lucent.jpeg-xr</string>
+            <key>UTTypeDescription</key><string>JPEG XR image</string>
+            <key>UTTypeConformsTo</key><array><string>public.image</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>jxr</string><string>wdp</string><string>hdp</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>io.themnexus.lucent.fits</string>
+            <key>UTTypeDescription</key><string>FITS image</string>
+            <key>UTTypeConformsTo</key><array><string>public.image</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>fits</string><string>fit</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>io.themnexus.lucent.apng</string>
+            <key>UTTypeDescription</key><string>Animated PNG image</string>
+            <key>UTTypeConformsTo</key><array><string>public.image</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>apng</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>io.themnexus.lucent.cursor</string>
+            <key>UTTypeDescription</key><string>Windows cursor</string>
+            <key>UTTypeConformsTo</key><array><string>public.image</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>cur</string></array></dict>
+        </dict>
+    </array>
+</dict>
+</plist>

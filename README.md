@@ -4,6 +4,10 @@
 
 Lucent is a fork of [tev](https://github.com/Tom94/tev) by Thomas Müller. It keeps everything tev does (EXR, HDR, RAW, JPEG XL, AVIF, HEIC, image comparison, exact pixel values, tonemapping, false color, IPC) and adds what matters when you open hundreds of large camera files at once.
 
+## Lucent 2
+
+[`native/`](native/README.md) holds Lucent 2, the same viewer with its app layer written again in Swift, AppKit and Metal on the same C++ decoders: standard Mac window, sidebar with small pictures, drawing on pictures, before/after slider, clipboard, text recognition, and much less work for the Mac while many files are open. Build this folder first, then `python3 native/build.py app`. The rest of this page is about the first Lucent.
+
 ## Highlights
 
 - **Memory stays bounded, however many images you open.** Lucent keeps decoded pixels for the images you are looking at and the ones next to them, inside a memory budget. Every other image keeps its row, name and group, and is read back from disk when you select it. In the test below, 292 RAW files that need about 37 GB decoded stay under 12 GB.
