@@ -1,5 +1,6 @@
 // Lucent: macOS translucent ("glass") window backdrop.
 #include <tev/MacGlass.h>
+#include <tev/ImageViewer.h>
 
 #define GLFW_EXPOSE_NATIVE_COCOA
 #include <GLFW/glfw3.h>
@@ -23,7 +24,9 @@ void enableGlassBackdrop(GLFWwindow* window) {
 
     NSView* content = win.contentView;
     if ([content.layer isKindOfClass:[CAMetalLayer class]]) {
-        content.layer.opaque = NO;
+        CAMetalLayer* layer = (CAMetalLayer*)content.layer;
+        layer.opaque = NO;
+        layer.allowsNextDrawableTimeout = YES;
     }
 
     // The blur goes into the window's frame view, below the GLFW content view, so the content view keeps all input events.
@@ -50,5 +53,58 @@ void enableGlassBackdrop(GLFWwindow* window) {
     backdrop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [frameView addSubview:backdrop positioned:NSWindowBelow relativeTo:content];
 }
+
+#if defined(NANOGUI_USE_METAL)
+static bool windowCanDraw(GLFWwindow* window) {
+    NSWindow* win = glfwGetCocoaWindow(window);
+    return !NSApp.hidden && win.visible && !win.miniaturized && (win.occlusionState & NSWindowOcclusionStateVisible);
+}
+
+void runMacViewer(ImageViewer& viewer) {
+    auto* window = viewer.glfw_window();
+    auto* screen = &viewer;
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    id observer = [center addObserverForName:NSWindowDidChangeOcclusionStateNotification
+                                      object:glfwGetCocoaWindow(window)
+                                       queue:nil
+                                  usingBlock:^(NSNotification*) { screen->redraw(); }];
+    static GLFWwindowrefreshfun refreshCallback;
+    refreshCallback = glfwSetWindowRefreshCallback(window, [](GLFWwindow* win) {
+        if (refreshCallback && windowCanDraw(win)) {
+            refreshCallback(win);
+        }
+    });
+    const auto cleanup = ScopeGuard{[&] {
+        nanogui::leave();
+        glfwSetWindowRefreshCallback(window, refreshCallback);
+        [center removeObserver:observer];
+    }};
+
+    nanogui::set_run_mode(nanogui::RunMode::Lazy);
+    while (viewer.visible() && !glfwWindowShouldClose(window) && nanogui::active()) {
+        @autoreleasepool {
+            const bool canDraw = windowCanDraw(window);
+            if (canDraw) {
+                viewer.draw_all();
+            } else {
+                // Drain image additions and UI tasks even when no drawable can be acquired.
+                viewer.draw_contents();
+            }
+
+            if (!viewer.visible() || glfwWindowShouldClose(window) || !nanogui::active()) {
+                break;
+            }
+            if (nanogui::run_mode() == nanogui::RunMode::Lazy) {
+                glfwWaitEvents();
+            } else if (canDraw) {
+                glfwPollEvents();
+            } else {
+                glfwWaitEventsTimeout(1.0 / 60.0);
+            }
+        }
+    }
+    glfwPollEvents();
+}
+#endif
 
 } // namespace tev

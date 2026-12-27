@@ -180,7 +180,7 @@ set(TEV_SOURCES
     include/tev/ErrorDialog.h src/ErrorDialog.cpp
     include/tev/FalseColor.h src/FalseColor.cpp
     include/tev/HelpWindow.h src/HelpWindow.cpp
-    include/tev/ImageInfoWindow.h src/ImageInfoWindow.cpp
+    include/tev/ImageInfoPanel.h src/ImageInfoPanel.cpp
     include/tev/Image.h src/Image.cpp
     include/tev/ImageButton.h src/ImageButton.cpp
     include/tev/ImageCanvas.h src/ImageCanvas.cpp
@@ -251,6 +251,19 @@ endif()
 add_executable(similarity-test EXCLUDE_FROM_ALL tests/SimilarityGroupsTest.cpp src/SimilarityGroups.cpp)
 target_include_directories(similarity-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(similarity-test PRIVATE cxx_std_23)
+# Lucent: layout self-check for the right-hand info panel (hidden window). cmake --build build --target info-panel-test
+add_executable(info-panel-test EXCLUDE_FROM_ALL tests/InfoPanelTest.cpp src/ImageInfoPanel.cpp)
+target_include_directories(info-panel-test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/dependencies
+    ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/small_vector/source/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/stb
+    ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/tinylogger
+    ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/utfcpp/source
+)
+target_compile_features(info-panel-test PRIVATE cxx_std_23)
+target_link_libraries(info-panel-test nanogui OpenEXR::OpenEXR xsimd)
+
 add_executable(pixel-budget-test EXCLUDE_FROM_ALL tests/PixelBudgetTest.cpp src/PixelBudget.cpp)
 target_include_directories(pixel-budget-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(pixel-budget-test PRIVATE cxx_std_23)

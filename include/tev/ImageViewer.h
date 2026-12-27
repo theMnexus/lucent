@@ -25,7 +25,7 @@
 #include <tev/Image.h>
 #include <tev/ImageButton.h>
 #include <tev/ImageCanvas.h>
-#include <tev/ImageInfoWindow.h>
+#include <tev/ImageInfoPanel.h>
 #include <tev/Ipc.h>
 #include <tev/Lazy.h>
 #include <tev/MultiGraph.h>
@@ -197,8 +197,8 @@ public:
 
     void toggleHelpWindow();
 
-    void toggleImageInfoWindow();
-    void updateImageInfoWindow();
+    void toggleImageInfo();
+    void updateImageInfo();
 
     void openImageDialog();
     void saveImageDialog();
@@ -253,6 +253,7 @@ private:
     }
 
     int visibleSidebarWidth() { return mSidebar->visible() ? mSidebar->fixed_width() : 0; }
+    int visibleInfoPanelWidth() { return mInfoPanel && mInfoPanel->visible() ? mInfoPanel->fixed_width() : 0; }
 
     int visibleFooterHeight() { return mFooter->visible() ? mFooter->fixed_height() : 0; }
 
@@ -365,7 +366,7 @@ private:
     // Buttons which require a current image to be meaningful.
     std::vector<nanogui::Button*> mCurrentImageButtons;
     nanogui::Button* mImageInfoButton = nullptr;
-    ImageInfoWindow* mImageInfoWindow = nullptr;
+    ImageInfoPanel* mInfoPanel = nullptr;
 
     // Buttons which require at least one image to be meaningful
     std::vector<nanogui::Button*> mAnyImageButtons;

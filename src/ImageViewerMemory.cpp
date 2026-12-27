@@ -235,6 +235,7 @@ void ImageViewer::finishPixelRestore(const shared_ptr<Image>& image, uint64_t re
         mImageLoadErrors.emplace_back(std::move(message));
         if (mPendingSelection == image) {
             mPendingSelection = nullptr;
+            updateTitle();
         }
         if (mPendingReference == image) {
             mPendingReference = nullptr;
@@ -291,7 +292,7 @@ void ImageViewer::finishPixelRestore(const shared_ptr<Image>& image, uint64_t re
 
 // Scripted measurement, no keyboard or focus involved. Phases: wait for loads; select every image in list order (LUCENT_BENCH_PASSES
 // times); select 40 random images; then "scrub": select the next image once per frame for 30 frames without waiting, like a held arrow
-// key. A step ends when the image's pixels are in and one frame with it was drawn. Then log a summary and quit.
+// key. A step ends one UI tick after the image's pixels are ready. When visible, the intervening tick draws the image.
 void ImageViewer::benchTick() {
     auto& b = mBench;
     redraw(); // keep frames coming while measuring
@@ -335,7 +336,7 @@ void ImageViewer::benchTick() {
             return true;
         }
         if (!b.waitedFrame) {
-            b.waitedFrame = true; // this frame draws (and uploads) it; measure on the next one
+            b.waitedFrame = true; // measure on the next tick, after any draw and upload
             return false;
         }
         b.latencies[b.phase].push_back({ms(now - b.stepStart), b.targetWasResident});

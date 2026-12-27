@@ -52,6 +52,10 @@ namespace tev {
 static ImageViewer* sImageViewer = nullptr;
 static atomic<bool> imageViewerIsReady = false;
 
+#if defined(__APPLE__) && defined(NANOGUI_USE_METAL)
+void runMacViewer(ImageViewer& viewer);
+#endif
+
 void scheduleToMainThread(const function<void()>& fun) {
     if (imageViewerIsReady) {
         sImageViewer->scheduleToUiThread(fun);
@@ -761,18 +765,23 @@ static int mainFunc(span<const string> arguments) {
     // special handling of these through GLFW. There are two components to this special handling:
 
     // 1. The filenames that were passed to this application when it was opened.
-    if (!imageFiles) {
-        // If we didn't get any command line arguments for files to open, then, on macOS, they might have been supplied through the NS api.
-        const char* const * openedFiles = glfwGetOpenedFilenames();
-        if (openedFiles) {
-            for (auto p = openedFiles; *p; ++p) {
+    if (const auto openedFiles = glfwGetOpenedFilenames()) {
+        const auto& commandLineFiles = get(imageFiles);
+        for (auto p = openedFiles; *p; ++p) {
+            if (ranges::find(commandLineFiles, *p) == commandLineFiles.end()) {
                 imagesLoader->enqueue(toPath(*p), "", false);
             }
         }
     }
 
-    // 2. a callback for when the same application is opened additional times with more files.
-    glfwSetOpenedFilenamesCallback([](const char* imageFile) { sImageViewer->imagesLoader().enqueue(toPath(imageFile), "", false); });
+    // 2. The Screen constructor pumps events before the viewer pointer is available.
+    static weak_ptr<BackgroundImagesLoader> openedFilesLoader;
+    openedFilesLoader = imagesLoader;
+    glfwSetOpenedFilenamesCallback([](const char* imageFile) {
+        if (auto loader = openedFilesLoader.lock()) {
+            loader->enqueue(toPath(imageFile), "", false);
+        }
+    });
 #endif
 
     if (maximizeFlagOn && maximizeFlagOff) {
@@ -899,12 +908,20 @@ static int mainFunc(span<const string> arguments) {
         }
     }
 
+#if defined(__APPLE__) && defined(NANOGUI_USE_METAL)
+    sImageViewer->draw_contents();
+#else
     sImageViewer->draw_all();
+#endif
     sImageViewer->set_visible(true);
     sImageViewer->redraw();
 
+#if defined(__APPLE__) && defined(NANOGUI_USE_METAL)
+    runMacViewer(*sImageViewer);
+#else
     // Refresh only every 250ms if there are no user interactions. This makes an idling tev surprisingly energy-efficient. :)
     nanogui::run(nanogui::RunMode::Lazy);
+#endif
 
     return 0;
 }
@@ -919,9 +936,11 @@ int main(int argc, char* argv[]) {
 #endif
 #ifdef __APPLE__
     // macOS malloc caches freed large blocks and keeps their pages resident. Image decoding frees many 30-130 MB temporaries, so with RAW
-    // files this cache held more memory than the images themselves. The setting is read only at process start: re-exec once with it set.
-    // Same pid, so Finder launches and "Open with" still work.
-    if (!getenv("MallocLargeCache")) {
+    // files this cache held more memory than the images themselves. The setting is read only at process start.
+    // Finder and "Open with" launches get it from LSEnvironment in Info.plist. Never re-exec those: a LaunchServices launch (parent is
+    // launchd) that re-execs can lose the launch handshake, and the app then waits in glfwInit forever with no window while still
+    // owning the IPC port, so every later open goes nowhere. Only a launch from a shell re-execs once with the setting.
+    if (!getenv("MallocLargeCache") && getppid() != 1) {
         setenv("MallocLargeCache", "0", 1);
         char exe[4096];
         uint32_t exeSize = sizeof(exe);

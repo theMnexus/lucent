@@ -118,6 +118,8 @@ ImageViewer::ImageViewer(
 
         if (const char* bench = getenv("LUCENT_BENCH"); bench && *bench) {
             mBench.enabled = true;
+            mBench.stepStart = chrono::steady_clock::now();
+            glfwSetWindowAttrib(m_glfw_window, GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
             mBench.expected = strtoul(bench, nullptr, 10);
             if (const char* passes = getenv("LUCENT_BENCH_PASSES")) {
                 mBench.passes = std::max<size_t>(1, strtoul(passes, nullptr, 10));
@@ -224,6 +226,10 @@ ImageViewer::ImageViewer(
 
     mImageCanvas = new ImageCanvas{horizontalScreenSplit};
     mImageCanvas->setPixelRatio(pixel_ratio());
+
+    // Lucent: image info docked on the right, hidden until the info button or I is pressed.
+    mInfoPanel = new ImageInfoPanel{horizontalScreenSplit};
+    mInfoPanel->set_visible(false);
 
     // Tonemapping sectionim
     {
@@ -811,7 +817,7 @@ ImageViewer::ImageViewer(
 
             mImageInfoButton = makeImageButton("", false, {}, FA_INFO, "Show image info and metadata (I)");
             mImageInfoButton->set_flags(Button::ToggleButton);
-            mImageInfoButton->set_change_callback([this](bool) { toggleImageInfoWindow(); });
+            mImageInfoButton->set_change_callback([this](bool) { toggleImageInfo(); });
             mAnyImageButtons.push_back(mImageInfoButton);
 
             mCurrentImageButtons.push_back(makeImageButton(
@@ -993,7 +999,9 @@ bool ImageViewer::mouse_motion_event_f(const Vector2f& p, const Vector2f& rel, i
 
     switch (mDragType) {
         case EMouseDragType::SidebarDrag:
-            mSidebar->set_fixed_width(clamp(p.x(), (float)SIDEBAR_MIN_WIDTH, (float)m_size.x() - 10.0f));
+            mSidebar->set_fixed_width(
+                clamp(p.x(), (float)SIDEBAR_MIN_WIDTH, std::max((float)SIDEBAR_MIN_WIDTH, (float)(m_size.x() - visibleInfoPanelWidth()) - 10.0f))
+            );
             requestLayoutUpdate();
             break;
 
@@ -1169,7 +1177,7 @@ bool ImageViewer::keyboard_event(int key, int scancode, int action, int modifier
             mImageCanvas->setClipToLdr(mClipToLdrButton->pushed());
             return true;
         } else if (key == GLFW_KEY_I) {
-            toggleImageInfoWindow();
+            toggleImageInfo();
             return true;
         } else if (key == GLFW_KEY_R) {
             if (modifiers & SYSTEM_COMMAND_MOD) {
@@ -1252,6 +1260,11 @@ bool ImageViewer::keyboard_event(int key, int scancode, int action, int modifier
 
     // Keybindings which should respond to repeats
     if (action == GLFW_PRESS || action == GLFW_REPEAT) {
+        if (action == GLFW_REPEAT && mPendingSelection &&
+            (key == GLFW_KEY_UP || key == GLFW_KEY_DOWN || key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT)) {
+            return true;
+        }
+
         if (key == GLFW_KEY_KP_ADD || key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_SUBTRACT || key == GLFW_KEY_MINUS) {
             float scaleAmount = 1.0f;
             if (modifiers & GLFW_MOD_SHIFT) {
@@ -1435,6 +1448,24 @@ void ImageViewer::draw(NVGcontext* ctx) {
         nvgStrokeColor(ctx, Color{255, 255, 255, 34});
         nvgStroke(ctx);
     }
+
+    // Same frosted panel behind the info panel on the right, with the highlight on its left edge.
+    if (mInfoPanel && mInfoPanel->visible()) {
+        const Vector2f pos{mInfoPanel->absolute_position()};
+        const Vector2f size{mInfoPanel->size()};
+
+        nvgBeginPath(ctx);
+        nvgRect(ctx, pos.x(), pos.y(), size.x(), size.y());
+        nvgFillPaint(ctx, nvgLinearGradient(ctx, pos.x(), pos.y(), pos.x(), pos.y() + size.y(), Color{255, 255, 255, 16}, Color{255, 255, 255, 6}));
+        nvgFill(ctx);
+
+        nvgBeginPath(ctx);
+        nvgMoveTo(ctx, pos.x() + 0.5f, pos.y());
+        nvgLineTo(ctx, pos.x() + 0.5f, pos.y() + size.y());
+        nvgStrokeWidth(ctx, 1.0f);
+        nvgStrokeColor(ctx, Color{255, 255, 255, 34});
+        nvgStroke(ctx);
+    }
 #endif
 
     Screen::draw(ctx);
@@ -1482,7 +1513,12 @@ void ImageViewer::draw_contents() {
         mImageLoadErrors.clear();
     }
 
-    clear();
+#if defined(NANOGUI_USE_METAL)
+    if (metal_texture())
+#endif
+    {
+        clear();
+    }
 
     // If playing back, ensure correct frame pacing
     if (playingBack() && mTaskQueue.empty()) {
@@ -1650,11 +1686,15 @@ void ImageViewer::draw_contents() {
     // Some environments, notably Windows and some Wayland compositors, need several frames until color capabilities, current monitor,
     // content scaling, etc. are propagated to the app. Therefore: render the first couple of frames (arbitrarily 10) eagerly and only
     // *then* switch to lazy mode.
-    if (mNumFramesRendered < 10) {
-        redraw();
+#if defined(NANOGUI_USE_METAL)
+    if (metal_texture())
+#endif
+    {
+        if (mNumFramesRendered < 10) {
+            redraw();
+        }
+        ++mNumFramesRendered;
     }
-
-    ++mNumFramesRendered;
 }
 
 void ImageViewer::updateColorCapabilities() {
@@ -1812,8 +1852,9 @@ void ImageViewer::moveImageInList(size_t oldIndex, size_t newIndex) {
 }
 
 void ImageViewer::removeImage(shared_ptr<Image> image) {
-    if (mPendingSelection == image) {
+    if (mPendingSelection && mPendingSelection == image) {
         mPendingSelection = nullptr;
+        updateTitle();
     }
     if (mPendingReference == image) {
         mPendingReference = nullptr;
@@ -1907,11 +1948,7 @@ void ImageViewer::replaceImage(shared_ptr<Image> image, shared_ptr<Image> replac
     const string caption{ib->caption()};
 
     // If we already have the image selected, we must re-select it regardless of the `shallSelect` parameter.
-    shallSelect |= currentId == id;
-    if (mPendingSelection == image) {
-        mPendingSelection = nullptr;
-        shallSelect = true;
-    }
+    shallSelect |= currentId == id || mPendingSelection == image;
 
     const auto referenceId = imageId(mCurrentReference);
 
@@ -2024,21 +2061,25 @@ void ImageViewer::selectImage(const shared_ptr<Image>& image, bool stopPlayback)
     // Lucent: an evicted image is read back first. The selection moves when its pixels are in (finishPixelRestore).
     if (image && !image->pixelsResident()) {
         mPendingSelection = image;
+        updateTitle();
+        redraw();
         requestPixels(image);
         mPixelBudgetDirty = true; // prefetch around it too
         return;
     }
 
+    const bool wasPending = static_cast<bool>(mPendingSelection);
     mPendingSelection = nullptr;
     if (image) {
         image->setLastShown(++mShowTick);
     }
 
     // Once the selected image has been updated, reflect that in the image info window.
-    const auto imageInfoGuard = ScopeGuard{[this]() {
-        if (mImageInfoWindow) {
-            updateImageInfoWindow();
+    const auto selectionGuard = ScopeGuard{[this, wasPending]() {
+        if (wasPending) {
+            updateTitle();
         }
+        updateImageInfo();
     }};
 
     if (stopPlayback) {
@@ -2677,6 +2718,8 @@ Vector2f ImageViewer::sizeToFitImage(const shared_ptr<Image>& image) {
         requiredSize.x() += mSidebar->fixed_width();
     }
 
+    requiredSize.x() += visibleInfoPanelWidth();
+
     if (mFooter->visible()) {
         requiredSize.y() += mFooter->fixed_height();
     }
@@ -2827,48 +2870,21 @@ void ImageViewer::toggleHelpWindow() {
     requestLayoutUpdate();
 }
 
-void ImageViewer::toggleImageInfoWindow() {
-    if (mImageInfoWindow) {
-        mImageInfoWindow->dispose();
-        mImageInfoWindow = nullptr;
-
-        mImageInfoButton->set_pushed(false);
-    } else {
-        if (mCurrentImage) {
-            mImageInfoWindow = new ImageInfoWindow{this, mCurrentImage, [this] { toggleImageInfoWindow(); }};
-            mImageInfoWindow->center();
-            mImageInfoWindow->request_focus();
-
-            mImageInfoButton->set_pushed(true);
-        }
+void ImageViewer::toggleImageInfo() {
+    const bool show = !mInfoPanel->visible();
+    mInfoPanel->set_visible(show);
+    mImageInfoButton->set_pushed(show);
+    if (show) {
+        mInfoPanel->setImage(mCurrentImage);
     }
 
     requestLayoutUpdate();
 }
 
-void ImageViewer::updateImageInfoWindow() {
-    if (mImageInfoWindow) {
-        const auto pos = mImageInfoWindow->position();
-        const auto size = mImageInfoWindow->size();
-        const string tabName = string{mImageInfoWindow->currentTabName()};
-        const float scroll = mImageInfoWindow->currentScroll();
-        mImageInfoWindow->dispose();
-
-        if (mCurrentImage) {
-            mImageInfoWindow = new ImageInfoWindow{this, mCurrentImage, [this] { toggleImageInfoWindow(); }};
-            mImageInfoWindow->set_position(pos);
-            mImageInfoWindow->set_size(size);
-            if (mImageInfoWindow->selectTabWithName(tabName)) {
-                mImageInfoWindow->setScroll(scroll);
-            }
-
-            mImageInfoWindow->request_focus();
-
-            mImageInfoButton->set_pushed(true);
-        } else {
-            mImageInfoWindow = nullptr;
-            mImageInfoButton->set_pushed(false);
-        }
+void ImageViewer::updateImageInfo() {
+    if (mInfoPanel->visible()) {
+        mInfoPanel->setImage(mCurrentImage);
+        requestLayoutUpdate();
     }
 }
 
@@ -3381,9 +3397,12 @@ void ImageViewer::updateFilter() {
 
 void ImageViewer::updateLayout() {
     int sidebarWidth = visibleSidebarWidth();
+    int infoPanelWidth = visibleInfoPanelWidth();
     int footerHeight = visibleFooterHeight();
-    mImageCanvas->set_fixed_size(m_size - Vector2i{sidebarWidth, footerHeight});
+    // Keep at least 1 px: 0 means "no fixed size" to nanogui, and a narrow window with both panels open would go negative.
+    mImageCanvas->set_fixed_size(max(m_size - Vector2i{sidebarWidth + infoPanelWidth, footerHeight}, Vector2i{1}));
     mSidebar->set_fixed_height(m_size.y() - footerHeight);
+    mInfoPanel->setPanelHeight(m_size.y() - footerHeight);
 
     mVerticalScreenSplit->set_fixed_size(m_size);
     mImageScrollContainer->set_fixed_height(m_size.y() - mImageScrollContainer->position().y() - footerHeight);
